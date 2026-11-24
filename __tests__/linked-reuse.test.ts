@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { ASSOCIATE_LIMITS } from '@/lib/login-association'
-import { REUSE_LIMITS, overviewCsv, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
+import { REUSE_LIMITS, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
 import type { AssociateResultJson, CountedLoginJson, CountedPasswordJson } from '@/lib/linked-input'
 
 const pw = (password: string, sites: number, rows = sites): CountedPasswordJson => ({ password, sites, rows, domains: ['a.test'] })
@@ -73,5 +73,46 @@ describe('overviewCsv', () => {
   test('a too-many reuse group says so instead of listing logins', () => {
     const csv = overviewCsv(null, null, [{ password: 'longpass1', tooMany: true, sharers: [] }])
     expect(csv).toContain('inferred,reuse,"","longpass1","shared by more than 25 logins: not evidence of one account"')
+  })
+})
+
+describe('overviewHeadline', () => {
+  const counted = (over: Partial<CountedLoginJson> = {}): CountedLoginJson => ({
+    success: true, kind: 'login', login: 'alice_w', capped: false, rows: 6, sites: 2, passwords: 1, first_at: null, last_at: null, top_sites: [], password_list: [], ...over,
+  })
+  const linked = (over: Partial<AssociateResultJson> = {}): AssociateResultJson => ({
+    login: 'alice_w', want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: 0, candidates: [], errors: [], ...over,
+  })
+
+  test('a section that is not loaded is null, never "none"', () => {
+    expect(overviewHeadline(null, null, null)).toEqual({ exposure: null, linked: null, reuse: null })
+  })
+
+  test('the table in one line, with "at least" when the count stopped at the cap', () => {
+    expect(overviewHeadline(counted(), null, null).exposure).toBe('6 rows on 2 sites')
+    expect(overviewHeadline(counted({ rows: 1, sites: 1 }), null, null).exposure).toBe('1 row on 1 site')
+    expect(overviewHeadline(counted({ capped: true, rows: 1200, sites: 300 }), null, null).exposure).toBe('at least 1,200 rows on at least 300 sites')
+    expect(overviewHeadline(counted({ rows: 0, sites: 0 }), null, null).exposure).toBe('Not in the table')
+  })
+
+  test('the linked logins, with how many are high, or why there are none', () => {
+    expect(overviewHeadline(null, linked(), null).linked).toBe('No linked login found')
+    expect(overviewHeadline(null, linked({ too_common: true }), null).linked).toBe('Too common to link')
+    const two = [{ login: 'a@x.test', confidence: 'high' as const, evidence: '' }, { login: 'b@x.test', confidence: 'low' as const, evidence: '' }]
+    expect(overviewHeadline(null, linked({ candidates_total: 2, candidates: two }), null).linked).toBe('2 linked logins, 1 high')
+    expect(overviewHeadline(null, linked({ candidates_total: 1, candidates: [two[1]] }), null).linked).toBe('1 linked login')
+  })
+
+  test('password reuse: the other logins counted once across passwords, a floor when a password is too wide, and the cases with nothing to say', () => {
+    const bob = { login: 'bob', loginType: 'username', sites: 1 }
+    expect(overviewHeadline(null, null, []).reuse).toBe('No password to check')
+    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: false, sharers: [] }]).reuse).toBe('No other login shares its passwords')
+    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: true, sharers: [] }]).reuse).toBe('Its passwords are shared too widely to say')
+    expect(overviewHeadline(null, null, [
+      { password: 'p1', tooMany: false, sharers: [bob] },
+      { password: 'p2', tooMany: false, sharers: [{ ...bob, login: 'BOB' }, { ...bob, login: 'carol' }] },
+    ]).reuse).toBe('2 other logins share its passwords')
+    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: false, sharers: [bob] }]).reuse).toBe('1 other login shares its passwords')
+    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: true, sharers: [bob] }]).reuse).toBe('at least 1 other login shares its passwords')
   })
 })

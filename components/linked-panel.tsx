@@ -1,10 +1,11 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { AlertTriangle, Download, Loader2, RotateCw, Search, Square, Upload, X } from "lucide-react"
+import { useRef, useState, type KeyboardEvent } from "react"
+import { AlertTriangle, ChevronDown, ChevronRight, Download, Loader2, RotateCw, Search, Square, Upload, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Progress } from "@/components/ui/progress"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { localToUtcIso } from "@/lib/imported-window"
@@ -13,10 +14,13 @@ import { SegmentedToggle } from "@/components/segmented-toggle"
 import { LinkedLoginBlock } from "@/components/linked-login-results"
 import { LinkedPasswordResults, type PasswordViewState, type SummaryState } from "@/components/linked-password-results"
 import { LinkedOverviewCard } from "@/components/linked-overview-card"
+import { LinkedOverview, type OverviewLookup } from "@/components/linked-overview"
+import { LinkedGuide } from "@/components/linked-guide"
+import { ConfidenceLegend } from "@/components/linked-confidence"
 import {
   LINKED_MAX_FILE_BYTES, LINKED_MAX_PER_LIST, LINKED_MAX_SKIPPED_SHOWN, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LIMIT,
-  accountPasswordFor, buildAssociateBody, buildPasswordBody, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget, keepAnswered,
-  kindCounts, linkedCsv, parseInputList, remainingEntries, splitChunks,
+  accountPasswordFor, buildAssociateBody, buildPasswordBody, classifyLogin, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget,
+  keepAnswered, kindCounts, linkedCsv, parseInputList, remainingEntries, rowMatches, splitChunks, summarizeRun,
   type AssociateResultJson, type ConfidenceFilter, type CountedPasswordSummaryJson, type InputMode, type LinkedRow, type LoginEntry,
   type PasswordRowJson, type PasswordType, type WantChoice,
 } from "@/lib/linked-input"
@@ -31,11 +35,16 @@ const WANT_OPTIONS = [
 ] as const satisfies ReadonlyArray<{ value: WantChoice; label: string }>
 
 const TYPE_OPTIONS = [
+  { value: "any", label: "Any" },
   { value: "email", label: "E-mail" },
   { value: "username", label: "Username" },
   { value: "phone", label: "Phone" },
-  { value: "any", label: "Any" },
 ] as const satisfies ReadonlyArray<{ value: PasswordType; label: string }>
+
+const MODE_OPTIONS = [
+  { value: "auto", label: "Logins" },
+  { value: "password", label: "A password" },
+] as const satisfies ReadonlyArray<{ value: InputMode; label: string }>
 
 const CHIPS: ReadonlyArray<{ key: ConfidenceFilter; label: string }> = [
   { key: "all", label: "All" },
@@ -54,7 +63,7 @@ export function LinkedPanel() {
   const [want, setWant] = useState<WantChoice>("auto")
   const [siteInput, setSiteInput] = useState("")
   const [accountPassword, setAccountPassword] = useState("")
-  const [pwType, setPwType] = useState<PasswordType>("email")
+  const [pwType, setPwType] = useState<PasswordType>("any")
   const [limitInput, setLimitInput] = useState(String(PASSWORD_DEFAULT_LIMIT))
   const [importedWindow, setImportedWindow] = useState<ImportedWindowValue>(EMPTY_IMPORTED_WINDOW)
   // login runs
@@ -68,8 +77,12 @@ export function LinkedPanel() {
   const [pwLoading, setPwLoading] = useState(false)
   const [pwView, setPwView] = useState<PasswordViewState | null>(null)
   const [pwSummary, setPwSummary] = useState<SummaryState>({ status: "idle" })
-  // the overview card
+  // the overview card of a login of a list
   const [overviewLogin, setOverviewLogin] = useState<string | null>(null)
+  // one login looked up on its own: its overview is shown in the page, with the options of that lookup
+  const [single, setSingle] = useState<{ id: number; login: string; lookup: OverviewLookup } | null>(null)
+  const singleId = useRef(0)
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -90,10 +103,17 @@ export function LinkedPanel() {
   const canRunRest = !isPassword && !running && rows.length > 0 && rest.length > 0 && !overLimit && site.ok
   const canRunPassword = isPassword && password !== "" && passwordOneLine && site.ok && !pwLoading
 
-  const modeOptions = [
-    { value: "auto", label: describeKinds(kinds) || "Logins (recognized)" },
-    { value: "password", label: "Password" },
-  ] as const satisfies ReadonlyArray<{ value: InputMode; label: string }>
+  const kindChips = describeKinds(kinds).split(" · ").filter(Boolean)
+  const visibleRows = rows.filter(row => rowMatches(row, filter))
+  const summary = summarizeRun(rows)
+  const windowSet = Boolean(importedWindow.after || importedWindow.before)
+  // What the closed Options section holds, so a setting that is on is never out of sight.
+  const activeOptions = (isPassword
+    ? [pwType !== "any" ? `${pwType} logins` : "", clampLimit(limitInput) !== PASSWORD_DEFAULT_LIMIT ? `show ${clampLimit(limitInput)}` : "", siteValue ? `site ${siteValue}` : "", windowSet ? "import window" : ""]
+    : [want !== "auto" ? `look for ${want}` : "", siteValue ? `site ${siteValue}` : "", entries.length === 1 && accountPassword ? "password given" : "", windowSet ? "import window" : ""]
+  ).filter(Boolean)
+  // A site that is not a site must be seen: it is what keeps the button off.
+  const optionsShown = optionsOpen || !site.ok
 
   async function readFile(file: File) {
     if (running) return
@@ -116,6 +136,7 @@ export function LinkedPanel() {
     abortRef.current = controller
     setRunning(true)
     setStopped(false)
+    setSingle(null)
     setRows(kept)
     setFilter("all")
     setProgress({ done: 0, total: list.length })
@@ -200,7 +221,24 @@ export function LinkedPanel() {
     }
   }
 
-  /** "Find linked" on a password row: the login goes into the box, looked up for the other kind of login. Nothing runs until the button is pressed. */
+  /** One login on its own: no list to run, its overview is shown in the page. */
+  function startSingle(entry: LoginEntry, lookup: OverviewLookup) {
+    singleId.current += 1
+    setRows([])
+    setStopped(false)
+    setSingle({ id: singleId.current, login: entry.login, lookup })
+  }
+
+  /** The Look up button: one login opens its overview in the page, a list is checked one by one. */
+  function startLookup() {
+    if (entries.length === 1) {
+      startSingle(entries[0], { want, site: siteValue, password: accountPasswordFor(entries, accountPassword), after: importedAfterIso, before: importedBeforeIso })
+    } else {
+      void runEntries(entries, [])
+    }
+  }
+
+  /** "Find linked" on a password row: the login goes into the box, pinned to its only site, looked up for the other kind of login, and its overview opens. */
   function findLinked(row: PasswordRowJson) {
     const target = findLinkedTarget(row)
     setInputMode("auto")
@@ -208,7 +246,19 @@ export function LinkedPanel() {
     setWant(target.want)
     setSiteInput(target.site)
     setFileName(null)
-    setRows([])
+    startSingle({ login: target.login, kind: classifyLogin(target.login) }, { want: target.want, site: target.site, password: "", after: importedAfterIso, before: importedBeforeIso })
+  }
+
+  /** Ctrl+Enter looks up; in Password mode Enter does, since a password is one line. */
+  function onBoxKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key !== "Enter" || e.shiftKey) return
+    if (isPassword) {
+      e.preventDefault()
+      if (canRunPassword) void runPassword()
+    } else if (e.ctrlKey || e.metaKey) {
+      e.preventDefault()
+      if (canRunLogins) startLookup()
+    }
   }
 
   function copy(text: string, label: string) {
@@ -227,37 +277,43 @@ export function LinkedPanel() {
   }
 
   return (
-    <div className="flex flex-1 overflow-hidden">
+    <div className="flex flex-1 flex-col overflow-auto md:flex-row md:overflow-hidden">
       {/* ── Left panel: input ── */}
-      <div className="w-80 shrink-0 border-r flex flex-col p-4 gap-3 overflow-auto">
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Read the box as</label>
-          <SegmentedToggle label="How the box is read" value={inputMode} options={modeOptions} onChange={setInputMode} disabled={running || pwLoading} />
-        </div>
+      <div className="flex w-full shrink-0 flex-col gap-3 border-b p-4 md:w-80 md:overflow-auto md:border-b-0 md:border-r">
+        <SegmentedToggle label="What the box holds" value={inputMode} options={MODE_OPTIONS} onChange={setInputMode} disabled={running || pwLoading} />
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {isPassword ? "A password (one line)" : `E-mails, usernames or phones (one per line, max ${LINKED_MAX_PER_LIST})`}
+          <label htmlFor="linked-box" className="text-xs font-medium">
+            {isPassword ? "The password, as typed" : `E-mails, usernames or phones, one per line (up to ${LINKED_MAX_PER_LIST})`}
           </label>
           <Textarea
+            id="linked-box"
             value={rawInput}
             onChange={e => { setRawInput(e.target.value); setFileName(null) }}
-            placeholder={isPassword ? "the password, as typed" : "alice_w\nbob.example@mail.test\n+1 (555) 010-0100\n..."}
+            onKeyDown={onBoxKey}
+            placeholder={isPassword ? "the password, exactly as it is" : "alice_w\nbob.example@mail.test\n+1 (555) 010-0100\n..."}
             className="resize-none font-mono text-xs min-h-[160px]"
             spellCheck={false}
             disabled={running}
           />
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] ${overLimit ? "text-destructive font-medium" : "text-muted-foreground"}`}>
-              {isPassword
-                ? (passwordOneLine ? "" : "A password is one line.")
-                : `${entries.length} / ${LINKED_MAX_PER_LIST}${overLimit ? " — too many" : ""}${parsed.skipped > 0 ? ` · ${parsed.skipped} skipped (too long or odd characters)` : ""}`}
-            </span>
+          <div className="flex min-h-5 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              {isPassword ? (
+                !passwordOneLine && <span className="text-[11px] text-destructive">A password is one line.</span>
+              ) : (
+                <>
+                  {kindChips.length > 0 && <span className="text-[10px] text-muted-foreground">Recognized</span>}
+                  {kindChips.map(chip => <Badge key={chip} variant="secondary" className="text-[10px] font-normal">{chip}</Badge>)}
+                  {overLimit && <span className="text-[11px] font-medium text-destructive">{entries.length} is too many</span>}
+                  {parsed.skipped > 0 && <span className="text-[10px] text-muted-foreground">{parsed.skipped} skipped (too long or odd characters)</span>}
+                </>
+              )}
+            </div>
             {rawInput && !running && (
               <button
                 type="button"
-                onClick={() => { setRawInput(""); setFileName(null); setRows([]); setPwView(null); setPwSummary({ status: "idle" }) }}
-                className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-0.5"
+                onClick={() => { setRawInput(""); setFileName(null); setRows([]); setSingle(null); setPwView(null); setPwSummary({ status: "idle" }) }}
+                className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-0.5"
               >
                 <X className="h-2.5 w-2.5" />Clear
               </button>
@@ -276,9 +332,9 @@ export function LinkedPanel() {
                   e.target.value = ""
                 }}
               />
-              <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={running}>
+              <Button type="button" variant="ghost" size="sm" className="h-7 justify-start px-2 text-xs text-muted-foreground" onClick={() => fileRef.current?.click()} disabled={running}>
                 <Upload className="mr-1.5 h-3.5 w-3.5" />
-                {fileName ? fileName : "Upload a .txt list"}
+                {fileName ? fileName : "or load a .txt list"}
               </Button>
             </>
           )}
@@ -293,63 +349,6 @@ export function LinkedPanel() {
           </div>
         )}
 
-        {!isPassword && (
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Look for the linked</label>
-            <SegmentedToggle label="Kind of login to find" value={want} options={WANT_OPTIONS} onChange={setWant} disabled={running} />
-            {want === "auto" && <p className="text-[10px] text-muted-foreground">An e-mail looks for its username, anything else for an e-mail address.</p>}
-          </div>
-        )}
-
-        {isPassword && (
-          <>
-            <div className="space-y-1">
-              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Kind of login</label>
-              <SegmentedToggle label="Kind of login that uses it" value={pwType} options={TYPE_OPTIONS} onChange={setPwType} disabled={pwLoading} />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Logins to show (1 to {PASSWORD_MAX_LIMIT})</label>
-              <Input type="number" min={1} max={PASSWORD_MAX_LIMIT} value={limitInput} onChange={e => setLimitInput(e.target.value)} className="text-xs" />
-            </div>
-          </>
-        )}
-
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {isPassword ? "Only on this site (optional)" : "Site the logins are known from (optional)"}
-          </label>
-          <Input
-            value={siteInput}
-            onChange={e => setSiteInput(e.target.value)}
-            placeholder="example.com"
-            className="font-mono text-xs"
-            spellCheck={false}
-            disabled={running}
-          />
-          {!site.ok && <p className="text-[10px] text-destructive">That is not a site name. Use a host such as example.com.</p>}
-        </div>
-
-        {!isPassword && entries.length === 1 && (
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">A password the account is known to use (optional)</label>
-            <Input
-              value={accountPassword}
-              onChange={e => setAccountPassword(e.target.value)}
-              className="font-mono text-xs"
-              spellCheck={false}
-              autoComplete="off"
-              disabled={running}
-            />
-            <p className="text-[10px] text-muted-foreground">Sent in the request body only. Never logged.</p>
-          </div>
-        )}
-
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Only imported in a window (optional)</label>
-          <div><ImportedWindowFilter value={importedWindow} onChange={setImportedWindow} /></div>
-          <p className="text-[10px] text-muted-foreground">Applies to the lookups. The overview counts all time.</p>
-        </div>
-
         {overLimit && (
           <div className="flex items-start gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-2">
             <AlertTriangle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
@@ -358,66 +357,140 @@ export function LinkedPanel() {
         )}
 
         {isPassword ? (
-          <Button className="w-full" onClick={runPassword} disabled={!canRunPassword}>
-            {pwLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Looking up…</> : <><Search className="mr-2 h-4 w-4" />Find logins</>}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <Button className="w-full" onClick={runPassword} disabled={!canRunPassword}>
+              {pwLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Looking up…</> : <><Search className="mr-2 h-4 w-4" />Find logins</>}
+            </Button>
+            <p className="text-center text-[10px] text-muted-foreground">or press Enter in the box</p>
+          </div>
         ) : running ? (
           <Button variant="outline" className="w-full" onClick={() => abortRef.current?.abort()}>
             <Square className="mr-2 h-4 w-4" />Stop
           </Button>
         ) : (
-          <div className="flex flex-col gap-2">
-            <Button className="w-full" onClick={() => runEntries(entries, [])} disabled={!canRunLogins}>
-              <Search className="mr-2 h-4 w-4" />Find linked logins{entries.length > 0 ? ` for ${entries.length}` : ""}
+          <div className="flex flex-col gap-1.5">
+            <Button className="w-full" onClick={startLookup} disabled={!canRunLogins}>
+              <Search className="mr-2 h-4 w-4" />
+              {entries.length === 0 ? "Look up" : entries.length === 1 ? "Look up this login" : `Look up ${entries.length} logins`}
             </Button>
             {canRunRest && (
               <Button variant="outline" className="w-full" onClick={() => runEntries(rest, keepAnswered(rows))}>
                 <RotateCw className="mr-2 h-4 w-4" />Run the rest ({rest.length})
               </Button>
             )}
+            <p className="text-center text-[10px] text-muted-foreground">or press Ctrl+Enter in the box</p>
           </div>
         )}
+
+        {/* ── Options: everything that has a default, out of the way, with what is set shown on the line ── */}
+        <div className="rounded-md border">
+          <button
+            type="button"
+            onClick={() => setOptionsOpen(o => !o)}
+            aria-expanded={optionsShown}
+            className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium"
+          >
+            {optionsShown ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+            Options
+            <span className="min-w-0 flex-1 truncate text-right text-[11px] font-normal text-muted-foreground">
+              {activeOptions.length > 0 ? activeOptions.join(" · ") : "none set"}
+            </span>
+          </button>
+          {optionsShown && (
+            <div className="flex flex-col gap-3 border-t p-3">
+              {!isPassword && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">What to look for</label>
+                  <SegmentedToggle label="Kind of login to find" value={want} options={WANT_OPTIONS} onChange={setWant} disabled={running} />
+                  {want === "auto" && <p className="text-[10px] text-muted-foreground">Auto: an e-mail looks for its username, anything else for an e-mail address.</p>}
+                </div>
+              )}
+
+              {isPassword && (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium">Show logins of this kind</label>
+                    <SegmentedToggle label="Kind of login that uses it" value={pwType} options={TYPE_OPTIONS} onChange={setPwType} disabled={pwLoading} />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium">How many logins to show (1 to {PASSWORD_MAX_LIMIT})</label>
+                    <Input type="number" min={1} max={PASSWORD_MAX_LIMIT} value={limitInput} onChange={e => setLimitInput(e.target.value)} className="text-xs" />
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium">{isPassword ? "Only on this site" : "A site the login is known from"}</label>
+                <Input
+                  value={siteInput}
+                  onChange={e => setSiteInput(e.target.value)}
+                  placeholder="example.com"
+                  className="font-mono text-xs"
+                  spellCheck={false}
+                  disabled={running}
+                />
+                {!site.ok
+                  ? <p className="text-[10px] text-destructive">That is not a site name. Use a host such as example.com.</p>
+                  : <p className="text-[10px] text-muted-foreground">{isPassword ? "Optional. Keeps a very common password from timing out." : "Optional. Narrows the search to what the login did on that site."}</p>}
+              </div>
+
+              {!isPassword && entries.length === 1 && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">A password the account uses</label>
+                  <Input
+                    value={accountPassword}
+                    onChange={e => setAccountPassword(e.target.value)}
+                    className="font-mono text-xs"
+                    spellCheck={false}
+                    autoComplete="off"
+                    disabled={running}
+                  />
+                  <p className="text-[10px] text-muted-foreground">Optional. Gives the search a strong start. Sent in the request body only, never logged.</p>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium">Only rows imported in a window</label>
+                <div><ImportedWindowFilter value={importedWindow} onChange={setImportedWindow} /></div>
+                <p className="text-[10px] text-muted-foreground">Optional. Applies to the search for linked logins. The counts in an overview always cover all time.</p>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Right panel: results ── */}
-      <div className="flex-1 overflow-auto p-4">
+      <div className="flex min-h-[50vh] min-w-0 flex-1 flex-col md:min-h-0 md:overflow-hidden">
         {isPassword ? (
-          <>
-            {!pwView && !pwLoading && (
-              <div className="flex h-full items-center justify-center text-muted-foreground text-sm">Enter a password on the left and press Find logins</div>
-            )}
+          <div className="flex-1 overflow-auto p-4">
+            {!pwView && !pwLoading && <LinkedGuide mode="password" />}
             {pwLoading && !pwView && (
               <div className="flex h-full items-center justify-center gap-2 text-muted-foreground text-sm">
                 <Loader2 className="h-5 w-5 animate-spin" />Looking for the logins that use it…
               </div>
             )}
             {pwView && <LinkedPasswordResults view={pwView} summary={pwSummary} onOverview={setOverviewLogin} onFindLinked={findLinked} />}
-          </>
+          </div>
+        ) : single ? (
+          <LinkedOverview key={single.id} login={single.login} lookup={single.lookup} />
         ) : (
-          <>
-            {rows.length === 0 && !running && (
-              <div className="flex h-full items-center justify-center text-muted-foreground text-sm">Paste logins on the left and press Find linked logins</div>
-            )}
+          <div className="flex-1 overflow-auto p-4">
+            {rows.length === 0 && !running && <LinkedGuide mode="logins" />}
             {(rows.length > 0 || running) && (
               <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Badge variant="secondary">{running ? `Checked ${progress.done} of ${progress.total}` : `${rows.length} checked`}</Badge>
-                    {running && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-                    {stopped && <Badge variant="outline">Stopped after {progress.done} of {progress.total}</Badge>}
-                    {CHIPS.map(chip => (
-                      <button
-                        key={chip.key}
-                        type="button"
-                        onClick={() => setFilter(chip.key)}
-                        aria-pressed={filter === chip.key}
-                        className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
-                          filter === chip.key ? "bg-primary/10 border-primary/40 font-medium" : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {chip.label} {counts[chip.key]}
-                      </button>
-                    ))}
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                      {running
+                        ? <><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />Checking {progress.done} of {progress.total}</>
+                        : `${rows.length} checked`}
+                      {stopped && <Badge variant="outline" className="font-normal">Stopped after {progress.done} of {progress.total}</Badge>}
+                    </div>
+                    {rows.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {summary.withLinks} with linked logins · {summary.none} none found{summary.failed > 0 ? ` · ${summary.failed} failed` : ""}
+                      </p>
+                    )}
                   </div>
                   {rows.length > 0 && (
                     <Button size="sm" variant="outline" onClick={downloadCsv}>
@@ -425,18 +498,47 @@ export function LinkedPanel() {
                     </Button>
                   )}
                 </div>
+                {running && <Progress value={progress.total > 0 ? (progress.done / progress.total) * 100 : 0} className="h-1.5" />}
+                {counts.all > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground">Show linked logins</span>
+                      {CHIPS.map(chip => (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          onClick={() => setFilter(chip.key)}
+                          aria-pressed={filter === chip.key}
+                          title={chip.key === "all" ? "Every linked login found" : `Only the ones at ${chip.key} confidence`}
+                          className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
+                            filter === chip.key ? "bg-primary/10 border-primary/40 font-medium" : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {chip.label} {counts[chip.key]}
+                        </button>
+                      ))}
+                    </div>
+                    <ConfidenceLegend />
+                  </div>
+                )}
+                {filter !== "all" && visibleRows.length < rows.length && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {rows.length - visibleRows.length} login{rows.length - visibleRows.length === 1 ? "" : "s"} hidden: none of their linked logins is at {filter} confidence.{" "}
+                    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setFilter("all")}>Show all</button>
+                  </p>
+                )}
                 <div className="flex flex-col gap-2">
-                  {rows.map((row, i) => (
-                    <LinkedLoginBlock key={`${i}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={setOverviewLogin} />
+                  {visibleRows.map(row => (
+                    <LinkedLoginBlock key={`${rows.indexOf(row)}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={setOverviewLogin} />
                   ))}
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 
-      <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} onOpenLogin={setOverviewLogin} />
+      <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} />
     </div>
   )
 }

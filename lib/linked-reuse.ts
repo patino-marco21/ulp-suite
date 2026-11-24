@@ -88,3 +88,54 @@ export function overviewCsv(counted: CountedLoginJson | null, linked: AssociateR
   }
   return [CSV_HEADER, ...lines].join('\n')
 }
+
+export interface OverviewHeadline {
+  /** What the table holds, or null while it is not counted yet. */
+  exposure: string | null
+  linked: string | null
+  reuse: string | null
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+
+/**
+ * The overview in one line per section, for the strip above the cards: a number you can read before scrolling. A section that is not loaded (or failed) is null,
+ * so the strip never says "none" about something that was not checked.
+ */
+export function overviewHeadline(counted: CountedLoginJson | null, linked: AssociateResultJson | null, reuse: ReuseGroup[] | null): OverviewHeadline {
+  let exposure: string | null = null
+  if (counted) {
+    const atLeast = counted.capped ? 'at least ' : ''
+    exposure = counted.rows === 0
+      ? 'Not in the table'
+      : `${atLeast}${plural(counted.rows, 'row')} on ${atLeast}${plural(counted.sites, 'site')}`
+  }
+
+  let linkedLine: string | null = null
+  if (linked) {
+    if (linked.too_common) linkedLine = 'Too common to link'
+    else if (linked.candidates_total === 0) linkedLine = 'No linked login found'
+    else {
+      const high = linked.candidates.filter(c => c.confidence === 'high').length
+      linkedLine = `${plural(linked.candidates_total, 'linked login')}${high > 0 ? `, ${high} high` : ''}`
+    }
+  }
+
+  let reuseLine: string | null = null
+  if (reuse) {
+    if (reuse.length === 0) reuseLine = 'No password to check'
+    else {
+      const others = new Set<string>()
+      for (const g of reuse) for (const s of g.sharers) others.add(loginKey(s.login))
+      if (others.size > 0) {
+        // A password shared more widely than the lookup lists makes the number a floor.
+        const atLeast = reuse.some(g => g.tooMany) ? 'at least ' : ''
+        reuseLine = `${atLeast}${plural(others.size, 'other login')} share${others.size === 1 ? 's' : ''} its passwords`
+      }
+      else if (reuse.some(g => g.tooMany)) reuseLine = 'Its passwords are shared too widely to say'
+      else reuseLine = 'No other login shares its passwords'
+    }
+  }
+
+  return { exposure, linked: linkedLine, reuse: reuseLine }
+}

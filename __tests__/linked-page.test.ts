@@ -8,9 +8,12 @@ const page = read('app/linked/page.tsx')
 const panel = read('components/linked-panel.tsx')
 const loginResults = read('components/linked-login-results.tsx')
 const passwordResults = read('components/linked-password-results.tsx')
-const card = read('components/linked-overview-card.tsx')
+const overview = read('components/linked-overview.tsx')
+const card = read('components/linked-overview-card.tsx') + overview
+const guide = read('components/linked-guide.tsx')
+const confidence = read('components/linked-confidence.tsx')
 const sidebar = read('components/app-sidebar.tsx')
-const sources = [page, panel, loginResults, passwordResults, card]
+const sources = [page, panel, loginResults, passwordResults, card, guide, confidence]
 
 describe('Linked Logins page', () => {
   test('is in the Search group of the sidebar, below Site Directory, open to every signed-in user, and points at /linked', () => {
@@ -78,8 +81,8 @@ describe('Linked Logins page', () => {
     expect(card).toContain('"/api/lookup/password"')
     expect(card).toContain('reusablePasswords(')
     expect(card).toContain('overviewCsv(')
-    expect(card).toContain('onOpenLogin')
-    expect(panel).toContain('onOpenLogin={setOverviewLogin}')
+    expect(overview).toContain('open(c.login)')
+    expect(overview).toContain('open(s.login)')
   })
 
   test('nothing entered goes into the address bar or into browser storage', () => {
@@ -93,5 +96,38 @@ describe('Linked Logins page', () => {
       expect(source).not.toContain('?login=')
       expect(source).not.toContain('?password=')
     }
+  })
+
+  test('one login opens its overview in the page, a list is checked one by one, and Ctrl+Enter looks up', () => {
+    expect(panel).toContain('<LinkedOverview key={single.id}')
+    expect(panel).toContain('entries.length === 1')
+    expect(panel).toContain('void runEntries(entries, [])')
+    expect(panel).toContain('e.ctrlKey || e.metaKey')
+    expect(panel).toContain('Look up this login')
+  })
+
+  test('everything that has a default sits under Options, which says what is set and opens by itself on a site that is not one', () => {
+    expect(panel).toContain('Options')
+    expect(panel).toContain('activeOptions')
+    expect(panel).toContain('optionsOpen || !site.ok')
+    expect(panel).toContain('useState<PasswordType>("any")')
+  })
+
+  test('a result list can be read without opening it: the best link and its confidence on the row, the filter hides what it excludes, the confidence is explained', () => {
+    expect(loginResults).toContain('best.login')
+    expect(loginResults).toContain('ConfidenceBadge')
+    expect(panel).toContain('rowMatches(row, filter)')
+    expect(panel).toContain('ConfidenceLegend')
+    expect(confidence).toContain('CONFIDENCE_MEANING')
+    expect(overview).toContain('ConfidenceLegend')
+  })
+
+  test('the overview opens with three numbers, keeps a trail so Back returns, and the empty page says what to paste', () => {
+    expect(overview).toContain('overviewHeadline(')
+    expect(overview).toContain('Back to')
+    expect(overview).toContain('setTrail(')
+    expect(guide).toContain('An e-mail address')
+    expect(guide).toContain('A password')
+    expect(panel).toContain('<LinkedGuide mode=')
   })
 })

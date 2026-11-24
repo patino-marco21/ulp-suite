@@ -326,6 +326,37 @@ export function confidenceCounts(rows: LinkedRow[]): Record<ConfidenceFilter, nu
   return out
 }
 
+/** A login of the run shows under a confidence filter when one of its candidates has that confidence. A failed login always shows, so a failure is never hidden. */
+export function rowMatches(row: LinkedRow, filter: ConfidenceFilter): boolean {
+  if ('failed' in row) return true
+  return filter === 'all' || row.result.candidates.some(c => c.confidence === filter)
+}
+
+export interface RunSummary {
+  /** Logins with an answer. */
+  answered: number
+  /** Answered logins with at least one candidate. */
+  withLinks: number
+  /** Answered logins with none. */
+  none: number
+  failed: number
+}
+
+/** The run in three numbers for the line above the results: how many had linked logins, how many had none, how many failed. */
+export function summarizeRun(rows: LinkedRow[]): RunSummary {
+  const out: RunSummary = { answered: 0, withLinks: 0, none: 0, failed: 0 }
+  for (const row of rows) {
+    if ('failed' in row) {
+      out.failed++
+      continue
+    }
+    out.answered++
+    if (row.result.candidates.length > 0) out.withLinks++
+    else out.none++
+  }
+  return out
+}
+
 const CSV_HEADER = 'login,want,anchored,too_common,candidate,confidence,evidence,error'
 
 /** The answers as a file, what the confidence chips show: a line per candidate, one for a login left with none, one for a login that failed. */

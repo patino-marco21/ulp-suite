@@ -16,8 +16,8 @@ export default function LinkedLoginsPage() {
           Linked Logins
         </h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Enter an e-mail, a username, a phone or a password: see which other logins belong to the same account, and open any login for what the table holds on it.
-          Heuristics show their evidence; they are not proof.
+          Paste an e-mail, a username, a phone or a password. See what the table holds on it, and which other logins look like the same person.
+          Guesses show their evidence; they are not proof.
         </p>
       </div>
       <LinkedPanel />

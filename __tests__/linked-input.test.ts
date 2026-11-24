@@ -4,7 +4,7 @@ import {
   LINKED_MAX_LOGIN_LENGTH, LINKED_MAX_PER_LIST, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LENGTH, PASSWORD_MAX_LIMIT,
   accountPasswordFor, autoWant, buildAssociateBody, buildPasswordBody, classifyLogin, cleanPhone, cleanSite, clampLimit, confidenceCounts,
   describeKinds, filterCandidates, findLinkedTarget, formatDay, keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList,
-  remainingEntries, splitChunks,
+  remainingEntries, rowMatches, splitChunks, summarizeRun,
   type AssociateResultJson, type LinkedRow, type LoginEntry,
 } from '@/lib/linked-input'
 
@@ -278,5 +278,28 @@ describe('findLinkedTarget and formatDay', () => {
     expect(formatDay('2026-11-02 10:12:13')).toBe('2026-11-02')
     expect(formatDay(null)).toBe('—')
     expect(formatDay('')).toBe('—')
+  })
+})
+
+describe('rowMatches and summarizeRun', () => {
+  const cand = (confidence: 'high' | 'medium' | 'low') => ({ login: `x-${confidence}@mail.test`, confidence, evidence: '' })
+  const rows: LinkedRow[] = [
+    result('a', [cand('high'), cand('low')]),
+    result('b', [cand('medium')]),
+    result('c', []),
+    { login: 'd', failed: 'Lookup failed (500)' },
+  ]
+
+  test('under a confidence filter a login shows only when one of its candidates has that confidence, and a failure always shows', () => {
+    const names = (f: 'all' | 'high' | 'medium' | 'low') => rows.filter(r => rowMatches(r, f)).map(r => r.login)
+    expect(names('all')).toEqual(['a', 'b', 'c', 'd'])
+    expect(names('high')).toEqual(['a', 'd'])
+    expect(names('medium')).toEqual(['b', 'd'])
+    expect(names('low')).toEqual(['a', 'd'])
+  })
+
+  test('the run in numbers: answered with links, answered with none, failed', () => {
+    expect(summarizeRun(rows)).toEqual({ answered: 3, withLinks: 2, none: 1, failed: 1 })
+    expect(summarizeRun([])).toEqual({ answered: 0, withLinks: 0, none: 0, failed: 0 })
   })
 })

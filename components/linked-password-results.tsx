@@ -1,7 +1,6 @@
 "use client"
 
 import { AlertTriangle, Layers, Link2, Loader2 } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDay, type CountedPasswordSummaryJson, type PasswordRowJson } from "@/lib/linked-input"
 
@@ -70,20 +69,24 @@ export function LinkedPasswordResults({ view, summary, onOverview, onFindLinked 
       {view.kind === "timeout" && (
         <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/30 p-3">
           <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-          <p className="text-sm">This password is too common to scan in time. Narrow it with a site and try again.</p>
+          <p className="text-sm">This password is too common to scan in time. Narrow it with a site (under Options) and try again.</p>
         </div>
       )}
 
       {view.kind === "rows" && (
         <>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge variant="secondary">{view.rows.length} login{view.rows.length === 1 ? "" : "s"}</Badge>
-            {view.hasMore && <Badge variant="outline">more exist than the limit shows</Badge>}
+          <div className="flex flex-col gap-0.5">
+            <h3 className="text-sm font-semibold">Logins that use it</h3>
+            <p className="text-[11px] text-muted-foreground">
+              {view.hasMore
+                ? `Showing the first ${view.rows.length}; more exist. Raise "Logins to show" under Options to see more.`
+                : `${view.rows.length} login${view.rows.length === 1 ? "" : "s"} listed. Press a login, or Overview, for everything the table holds on it.`}
+            </p>
           </div>
           {view.partial && (
             <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/30 p-3">
               <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-              <p className="text-sm">The scan stopped at 100,000 matching rows, so this is the start of a longer list. Narrow it with a site to see the rest.</p>
+              <p className="text-sm">The scan stopped at 100,000 matching rows, so this is the start of a longer list. Narrow it with a site (under Options) to see the rest.</p>
             </div>
           )}
           {view.rows.length === 0 ? (
@@ -104,16 +107,18 @@ export function LinkedPasswordResults({ view, summary, onOverview, onFindLinked 
                 <tbody>
                   {view.rows.map((row, i) => (
                     <tr key={`${i}-${row.login}`} className="border-t hover:bg-muted/20">
-                      <td className="px-3 py-1.5 font-mono max-w-[220px] truncate" title={row.login}>{row.login}</td>
+                      <td className="px-3 py-1.5 font-mono max-w-[220px] truncate" title={row.login}>
+                        <button type="button" className="max-w-full truncate text-left underline-offset-2 hover:underline" onClick={() => onOverview(row.login)}>{row.login}</button>
+                      </td>
                       <td className="px-3 py-1.5 text-muted-foreground">{row.login_type || "—"}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{row.sites}</td>
                       <td className="px-3 py-1.5 font-mono max-w-[240px] truncate text-muted-foreground" title={row.domains.join(", ")}>{row.domains.join(", ")}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{row.rows}</td>
                       <td className="px-3 py-1.5 whitespace-nowrap">
-                        <Button size="sm" variant="ghost" className="h-6 text-[11px]" onClick={() => onOverview(row.login)}>
+                        <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Everything the table holds and links to this login" onClick={() => onOverview(row.login)}>
                           <Layers className="mr-1 h-3 w-3" />Overview
                         </Button>
-                        <Button size="sm" variant="ghost" className="h-6 text-[11px]" onClick={() => onFindLinked(row)}>
+                        <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Look this login up as a login, pinned to its site when it has only one" onClick={() => onFindLinked(row)}>
                           <Link2 className="mr-1 h-3 w-3" />Find linked
                         </Button>
                       </td>
