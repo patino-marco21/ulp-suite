@@ -19,12 +19,14 @@ export const REUSE_LIMITS = {
   sharersShown: 25,
 } as const
 
-/** The passwords of a counted login that are long enough to be evidence, in the order given (the most sites first), at most five. */
-export function reusablePasswords(list: CountedPasswordJson[]): string[] {
-  return list
-    .filter(p => p.password.length >= REUSE_LIMITS.minPasswordLength)
-    .slice(0, REUSE_LIMITS.maxPasswords)
-    .map(p => p.password)
+/**
+ * The passwords of a counted login that are long enough to be evidence, in the order given (the most sites first), at most five. A password written
+ * after the login (`given`) is checked first, even when the table holds no password for the login: it is the one the person knows the account uses.
+ */
+export function reusablePasswords(list: CountedPasswordJson[], given = ''): string[] {
+  const out = list.filter(p => p.password.length >= REUSE_LIMITS.minPasswordLength).map(p => p.password)
+  if (given.length >= REUSE_LIMITS.minPasswordLength && !out.includes(given)) out.unshift(given)
+  return out.slice(0, REUSE_LIMITS.maxPasswords)
 }
 
 export interface ReuseSharer {

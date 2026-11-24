@@ -12,6 +12,15 @@ describe('reusablePasswords', () => {
     expect(reusablePasswords([])).toEqual([])
   })
 
+  test('a password written after the login is checked first, even when the table holds none for it, and never twice; a short one is not evidence', () => {
+    const list = [pw('longpass1', 3), pw('longpass2', 2)]
+    expect(reusablePasswords(list, 'GivenPass1')).toEqual(['GivenPass1', 'longpass1', 'longpass2'])
+    expect(reusablePasswords(list, 'longpass2')).toEqual(['longpass1', 'longpass2'])
+    expect(reusablePasswords([], 'GivenPass1')).toEqual(['GivenPass1'])
+    expect(reusablePasswords(list, 'short')).toEqual(['longpass1', 'longpass2'])
+    expect(reusablePasswords([pw('p1aaaaaa', 5), pw('p2aaaaaa', 4), pw('p3aaaaaa', 3), pw('p4aaaaaa', 2), pw('p5aaaaaa', 1)], 'GivenPass1')).toHaveLength(5)
+  })
+
   test('the minimum length is the one the association uses', () => {
     expect(REUSE_LIMITS.minPasswordLength).toBe(ASSOCIATE_LIMITS.minReusePasswordLength)
   })

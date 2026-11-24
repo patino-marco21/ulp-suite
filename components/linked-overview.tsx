@@ -156,7 +156,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
       setReuse({ status: "loading" })
       return
     }
-    const passwords = reusablePasswords(counted.data.password_list)
+    const passwords = reusablePasswords(counted.data.password_list, opts?.password ?? "")
     if (passwords.length === 0) {
       setReuse({ status: "ready", data: [] })
       return
@@ -181,7 +181,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
         setReuse({ status: "error", message: err instanceof Error ? err.message : "Lookup failed" })
       })
     return () => controller.abort()
-  }, [current.login, counted])
+  }, [current.login, counted, opts])
 
   function copy(text: string) {
     navigator.clipboard.writeText(text)
