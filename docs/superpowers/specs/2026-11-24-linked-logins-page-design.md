@@ -100,3 +100,14 @@ Each slice is deployed to the real local app for the owner's feedback (rollback 
 - The shared functions take the query runner as an argument, as the library does, so the route tests keep using a fake and the live probe uses the real one.
 - No server-side storage of runs, overviews or clusters, and nothing in browser storage: an overview holds logins found from a password, and the app keeps passwords out of everything it stores.
 - The password box is not masked because the owner runs the app on one local machine; that changes only what is shown on screen, not what is logged, stored or put in a URL.
+
+## Reading and using it (UX pass, 2026-11-24)
+
+Asked for after the first look: as easy as possible to understand and to use. No new query and no new route; the decisions above stand (one box, two labelled groups, compact rows for a list, nothing in the address, results lost on reload). What changed:
+
+- **The left side is one thing to do.** A two-way choice (Logins | A password), the box with what was recognized shown as chips under it, one **Look up** button (Ctrl+Enter in the box; Enter for a password). Everything that has a default (what to look for, a site, a password the account uses, an imported window) is under **Options**, folded, with what is set written on its line, and open by itself when the site is not a site (it is what keeps the button off).
+- **One login is not a list.** One login opens its overview in the page, with the options of the run; a list keeps one line per login that opens the card. "Find linked" on a password row looks the login up at once. The overview keeps a trail: **Open** on a named login pushes it, **Back** returns.
+- **A row says its answer.** The best linked login and its confidence are on the row, with "+N more"; a filter hides the logins it excludes (and says how many) instead of showing them as "none found"; the run has a summary line and a progress bar. Confidence is explained next to every list of candidates in the evidence's own words (a password almost nobody else uses = high, one a few logins use = medium, a weak hint = low).
+- **The overview starts with three numbers** (in the table, linked logins, password reuse): a solid border for a count, a dashed one for a guess, each pressing to its section. The header stays in view while the sections scroll. Each group says in one sentence what it is.
+- **The empty page teaches** what can be pasted and what comes back. The password mode now shows every kind of login by default: the counted summary above the list counts all kinds, so a list of e-mail logins only under it did not add up.
+
