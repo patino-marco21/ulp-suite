@@ -216,10 +216,10 @@ const PROVIDERS: Record<string, string[]> = {
 const NOISE_DOMAINS = new Set(['', 'http', 'https'])
 
 // Per-query limits. `http_wait_end_of_query` keeps a timeout from arriving as a half-written JSON body (see lib/clickhouse.ts).
-const SET = `SETTINGS max_execution_time = 30, timeout_overflow_mode = 'throw', http_wait_end_of_query = 1, max_threads = 4, use_query_cache = 0, optimize_use_projections = 0`
+export const SET = `SETTINGS max_execution_time = 30, timeout_overflow_mode = 'throw', http_wait_end_of_query = 1, max_threads = 4, use_query_cache = 0, optimize_use_projections = 0`
 // A query that must stop early once it has seen enough groups: `break` returns what was found so far instead of reading on (and on, for a handle such as
 // "john", across most of the table until the 30 s limit). The caller reads a full group count as "too common".
-const capped = (groups: number) => `${SET}, max_rows_to_group_by = ${groups}, group_by_overflow_mode = 'break'`
+export const capped = (groups: number) => `${SET}, max_rows_to_group_by = ${groups}, group_by_overflow_mode = 'break'`
 const SET_POP = capped(ASSOCIATE_LIMITS.popularityCap)
 const SET_OWN = capped(ASSOCIATE_LIMITS.maxGroups)
 const SET_ANCHOR = capped(ASSOCIATE_LIMITS.maxAnchorGroups)
