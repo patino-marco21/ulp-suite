@@ -2,9 +2,10 @@ import { describe, test, expect } from 'vitest'
 import { ASSOCIATE_LIMITS, PASSWORD_LOOKUP_LIMITS, parseAssociateItem, parsePasswordLookup } from '@/lib/login-association'
 import {
   LINKED_MAX_LOGIN_LENGTH, LINKED_MAX_PER_LIST, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LENGTH, PASSWORD_MAX_LIMIT,
-  accountPasswordFor, buildAssociateBody, buildPasswordBody, cleanSite, clampLimit, confidenceCounts, filterCandidates, findLinkedTarget,
-  linkedCsv, parseLoginList, splitChunks,
-  type AssociateResultJson, type LinkedRow,
+  accountPasswordFor, autoWant, buildAssociateBody, buildPasswordBody, classifyLogin, cleanPhone, cleanSite, clampLimit, confidenceCounts,
+  describeKinds, filterCandidates, findLinkedTarget, formatDay, keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList,
+  remainingEntries, splitChunks,
+  type AssociateResultJson, type LinkedRow, type LoginEntry,
 } from '@/lib/linked-input'
 
 const PW = 'Sup3rSecretPw'
@@ -13,6 +14,7 @@ const result = (login: string, candidates: AssociateResultJson['candidates'], ex
   login,
   result: { login, want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: candidates.length, candidates, errors: [], ...extra },
 })
+const entry = (login: string, kind: LoginEntry['kind'] = 'username'): LoginEntry => ({ login, kind })
 
 describe('the limits agree with the server', () => {
   test('the page asks for what the library accepts', () => {
@@ -26,22 +28,99 @@ describe('the limits agree with the server', () => {
   })
 })
 
-describe('parseLoginList', () => {
-  test('one login per line, comma or semicolon, trimmed, empty ones dropped, a repeat kept once', () => {
-    const { logins, skipped } = parseLoginList('alice_w\n  bob@mail.test ,carol;\r\n\nalice_w\n')
-    expect(logins).toEqual(['alice_w', 'bob@mail.test', 'carol'])
+describe('classifyLogin and cleanPhone', () => {
+  test.each([
+    ['alice@mail.test', 'email'],
+    ['alice_w', 'username'],
+    ['john.smith', 'username'],
+    ['+1 (555) 010-0100', 'phone'],
+    ['555-010-0100', 'phone'],
+    ['00155501000', 'phone'],
+    ['12345', 'username'],
+  ])('%j is a %s', (login, kind) => {
+    expect(classifyLogin(login)).toBe(kind)
+  })
+
+  test('a phone is cleaned of spaces, dashes, dots and brackets, keeping the digits and a leading +', () => {
+    expect(cleanPhone('+1 (555) 010-0100')).toBe('+15550100100')
+    expect(cleanPhone('555.010.0100')).toBe('5550100100')
+    expect(cleanPhone('00155501000')).toBe('00155501000')
+  })
+})
+
+describe('parseInputList', () => {
+  test('one login per line, trimmed, empty ones dropped, a repeat (ignoring ASCII case) kept once', () => {
+    const { entries, skipped, skippedSites } = parseInputList('alice_w\n  bob@mail.test \n\nALICE_W\ncarol\n')
+    expect(entries).toEqual([entry('alice_w'), entry('bob@mail.test', 'email'), entry('carol')])
     expect(skipped).toBe(0)
+    expect(skippedSites).toEqual([])
+  })
+
+  test('commas and semicolons separate logins on one line, unless the line carries a password after a colon', () => {
+    expect(parseInputList('alice_w, bob; carol').entries.map(e => e.login)).toEqual(['alice_w', 'bob', 'carol'])
+    expect(parseInputList('alice_w:pa,ss').entries.map(e => e.login)).toEqual(['alice_w'])
+  })
+
+  test('mailto:, <angle brackets> and quotes are removed', () => {
+    expect(parseInputList('mailto:alice@mail.test\n<bob@mail.test>\n"carol@mail.test"').entries.map(e => e.login)).toEqual([
+      'alice@mail.test', 'bob@mail.test', 'carol@mail.test',
+    ])
+  })
+
+  test('a password after a colon is dropped and never kept', () => {
+    const { entries } = parseInputList(`alice@mail.test:${PW}\nalice_w:${PW}`)
+    expect(entries).toEqual([entry('alice@mail.test', 'email'), entry('alice_w')])
+    expect(JSON.stringify(entries)).not.toContain(PW)
+  })
+
+  test('phones are recognized and cleaned', () => {
+    expect(parseInputList('+1 (555) 010-0100\n555-010-0100').entries).toEqual([entry('+15550100100', 'phone'), entry('5550100100', 'phone')])
+  })
+
+  test('a line that is only a site or a URL is skipped and listed; a dotted username is not a site', () => {
+    const { entries, skippedSites } = parseInputList('https://www.corp.example/login\nwww.corp.example\ncorp.example/login\njohn.smith')
+    expect(entries).toEqual([entry('john.smith')])
+    expect(skippedSites).toEqual(['https://www.corp.example/login', 'www.corp.example', 'corp.example/login'])
   })
 
   test('zero-width characters that ride along on a paste are removed', () => {
-    expect(parseLoginList('﻿alice_w​\n').logins).toEqual(['alice_w'])
+    expect(parseInputList('﻿alice_w​\n').entries).toEqual([entry('alice_w')])
   })
 
   test('a login that is too long or holds a control character is skipped and counted, not sent', () => {
     const long = 'x'.repeat(LINKED_MAX_LOGIN_LENGTH + 1)
-    const { logins, skipped } = parseLoginList(`ok_one\n${long}\nwith\ttab\nok_two`)
-    expect(logins).toEqual(['ok_one', 'ok_two'])
+    const { entries, skipped } = parseInputList(`ok_one\n${long}\nwith\ttab\nok_two`)
+    expect(entries.map(e => e.login)).toEqual(['ok_one', 'ok_two'])
     expect(skipped).toBe(2)
+  })
+})
+
+describe('kinds, Auto and the rest of a run', () => {
+  const entries = [entry('alice@mail.test', 'email'), entry('bob'), entry('carol'), entry('+15550100100', 'phone')]
+
+  test('counts and describes what was recognized', () => {
+    const c = kindCounts(entries)
+    expect(c).toEqual({ email: 1, username: 2, phone: 1 })
+    expect(describeKinds(c)).toBe('1 e-mail · 2 usernames · 1 phone')
+    expect(describeKinds({ email: 0, username: 0, phone: 0 })).toBe('')
+  })
+
+  test('Auto looks for the username of an e-mail login and for an e-mail address for anything else', () => {
+    expect(autoWant('email')).toBe('username')
+    expect(autoWant('username')).toBe('email')
+    expect(autoWant('phone')).toBe('email')
+  })
+
+  test('the rest of a run is every login without a good answer: failed ones and ones never reached', () => {
+    const rows: LinkedRow[] = [result('alice@mail.test', []), { login: 'bob', failed: 'Lookup failed (500)' }]
+    expect(remainingEntries(entries, rows).map(e => e.login)).toEqual(['bob', 'carol', '+15550100100'])
+    expect(keepAnswered(rows).map(r => r.login)).toEqual(['alice@mail.test'])
+    expect(remainingEntries(entries, [result('ALICE@mail.test', [])]).map(e => e.login)).not.toContain('alice@mail.test')
+  })
+
+  test('loginKey folds ASCII case only', () => {
+    expect(loginKey('Alice@Mail.TEST')).toBe('alice@mail.test')
+    expect(loginKey('ÉLISE')).toBe('Élise')
   })
 })
 
@@ -70,8 +149,8 @@ describe('cleanSite', () => {
 
 describe('accountPasswordFor', () => {
   test('the account password goes with a run of exactly one login, never with a list', () => {
-    expect(accountPasswordFor(['alice_w'], PW)).toBe(PW)
-    expect(accountPasswordFor(['alice_w', 'bob'], PW)).toBe('')
+    expect(accountPasswordFor([entry('alice_w')], PW)).toBe(PW)
+    expect(accountPasswordFor([entry('alice_w'), entry('bob')], PW)).toBe('')
     expect(accountPasswordFor([], PW)).toBe('')
   })
 })
@@ -80,11 +159,20 @@ describe('buildAssociateBody', () => {
   const base = { want: 'email' as const, site: '', password: '', after: null, before: null }
 
   test('one item per login, with only what was set', () => {
-    expect(buildAssociateBody(['alice_w', 'bob'], base)).toEqual({ items: [{ login: 'alice_w', want: 'email' }, { login: 'bob', want: 'email' }] })
+    expect(buildAssociateBody([entry('alice_w'), entry('bob')], base)).toEqual({ items: [{ login: 'alice_w', want: 'email' }, { login: 'bob', want: 'email' }] })
+  })
+
+  test('Auto asks per login: the username of an e-mail login, an e-mail address for any other', () => {
+    const body = buildAssociateBody([entry('alice@mail.test', 'email'), entry('bob'), entry('+15550100100', 'phone')], { ...base, want: 'auto' })
+    expect(body.items).toEqual([
+      { login: 'alice@mail.test', want: 'username' },
+      { login: 'bob', want: 'email' },
+      { login: '+15550100100', want: 'email' },
+    ])
   })
 
   test('carries the site, the password and the window when they are set', () => {
-    const body = buildAssociateBody(['alice_w'], { want: 'username', site: 'example-site.test', password: PW, after: '2026-11-01T00:00:00Z', before: '2026-11-08T00:00:00Z' })
+    const body = buildAssociateBody([entry('alice_w')], { want: 'username', site: 'example-site.test', password: PW, after: '2026-11-01T00:00:00Z', before: '2026-11-08T00:00:00Z' })
     expect(body).toEqual({
       items: [{ login: 'alice_w', want: 'username', site: 'example-site.test', password: PW }],
       imported_after: '2026-11-01T00:00:00Z',
@@ -93,7 +181,7 @@ describe('buildAssociateBody', () => {
   })
 
   test('every item it builds is one the server accepts', () => {
-    const body = buildAssociateBody(['alice_w'], { want: 'phone', site: 'example-site.test', password: PW, after: null, before: null })
+    const body = buildAssociateBody([entry('alice@mail.test', 'email'), entry('+15550100100', 'phone')], { want: 'auto', site: 'example-site.test', password: PW, after: null, before: null })
     for (const item of body.items as unknown[]) expect(parseAssociateItem(item).ok).toBe(true)
   })
 })
@@ -174,7 +262,7 @@ describe('linkedCsv', () => {
   })
 })
 
-describe('findLinkedTarget', () => {
+describe('findLinkedTarget and formatDay', () => {
   test('an e-mail login looks for its username, anything else for its e-mail address', () => {
     expect(findLinkedTarget({ login: 'alice@mail.test', login_type: 'email', sites: 2, domains: ['a.test', 'b.test'], rows: 2 }).want).toBe('username')
     expect(findLinkedTarget({ login: 'alice_w', login_type: 'username', sites: 2, domains: ['a.test', 'b.test'], rows: 2 }).want).toBe('email')
@@ -184,5 +272,11 @@ describe('findLinkedTarget', () => {
   test('the site is set only when the login was seen on exactly one site', () => {
     expect(findLinkedTarget({ login: 'alice_w', login_type: 'username', sites: 1, domains: ['example-site.test'], rows: 1 }).site).toBe('example-site.test')
     expect(findLinkedTarget({ login: 'alice_w', login_type: 'username', sites: 7, domains: ['a.test', 'b.test', 'c.test', 'd.test', 'e.test'], rows: 9 }).site).toBe('')
+  })
+
+  test('a timestamp is shown as its day, and nothing as a dash', () => {
+    expect(formatDay('2026-11-02 10:12:13')).toBe('2026-11-02')
+    expect(formatDay(null)).toBe('—')
+    expect(formatDay('')).toBe('—')
   })
 })

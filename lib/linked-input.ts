@@ -1,8 +1,8 @@
 /**
- * What the Linked Logins page sends and shows (design: docs/superpowers/specs/2026-11-24-linked-logins-page-design.md): the pasted list turned into
- * requests, the answers narrowed by confidence, the CSV, and the pivot from a password row to a login lookup. The page (a client component) and the tests
- * share this file; it imports nothing that reaches the server, so the limits below are copies, and __tests__/linked-input.test.ts fails when they drift
- * from lib/login-association.ts.
+ * What the Linked Logins page sends and shows (design: docs/superpowers/specs/2026-11-24-linked-logins-page-design.md): the pasted text turned into
+ * logins of a recognized kind, the requests, the answers narrowed by confidence, the CSV, and the pivot from a password row to a login lookup. The page
+ * (a client component) and the tests share this file; it imports nothing that reaches the server, so the limits below are copies, and
+ * __tests__/linked-input.test.ts fails when they drift from lib/login-association.ts.
  */
 
 import { csvCell } from '@/lib/csv-safe'
@@ -16,11 +16,18 @@ export const LINKED_MAX_FILE_BYTES = 2 * 1024 * 1024
 export const PASSWORD_DEFAULT_LIMIT = 100
 export const PASSWORD_MAX_LIMIT = 1000
 export const PASSWORD_MAX_LENGTH = 256
+/** Lines that were only a site, listed above the results (the rest are counted in the note). */
+export const LINKED_MAX_SKIPPED_SHOWN = 20
 
 export type WantedLogin = 'email' | 'username' | 'phone'
 export type PasswordType = WantedLogin | 'any'
 export type Confidence = 'high' | 'medium' | 'low'
 export type ConfidenceFilter = 'all' | Confidence
+export type LoginKind = 'email' | 'username' | 'phone'
+/** What to look for: Auto decides per login, the others fix it for the whole run. */
+export type WantChoice = 'auto' | WantedLogin
+/** How the box is read: as logins (kinds recognized), or as one password. */
+export type InputMode = 'auto' | 'password'
 
 export interface LinkedCandidate {
   login: string
@@ -52,31 +59,162 @@ export interface PasswordRowJson {
   rows: number
 }
 
-// ── The pasted list ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** POST /api/lookup/counted with { login }. When `capped`, every number is a lower bound. */
+export interface CountedSiteJson {
+  domain: string
+  rows: number
+  login_types: string[]
+  passwords: number
+  first_at: string
+  last_at: string
+}
+export interface CountedPasswordJson {
+  password: string
+  sites: number
+  rows: number
+  domains: string[]
+}
+export interface CountedLoginJson {
+  success: true
+  kind: 'login'
+  login: string
+  capped: boolean
+  rows: number
+  sites: number
+  passwords: number
+  first_at: string | null
+  last_at: string | null
+  top_sites: CountedSiteJson[]
+  password_list: CountedPasswordJson[]
+}
+
+/** POST /api/lookup/counted with { password }. */
+export interface CountedPasswordSiteJson {
+  domain: string
+  rows: number
+  logins: number
+}
+export interface CountedPasswordSummaryJson {
+  success: true
+  kind: 'password'
+  capped: boolean
+  rows: number
+  logins: number
+  sites: number
+  first_at: string | null
+  last_at: string | null
+  top_sites: CountedPasswordSiteJson[]
+}
+
+// ── Recognizing what was pasted ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface LoginEntry {
+  login: string
+  kind: LoginKind
+}
+
+export interface ParsedInput {
+  entries: LoginEntry[]
+  /** Lines that were only a site or a URL: listed above the results, never looked up. */
+  skippedSites: string[]
+  /** Lines the server would refuse (longer than the limit, or with a control character). */
+  skipped: number
+}
 
 /** Zero-width characters and the byte-order mark ride along when a list is copied from a web page or a spreadsheet. */
 const INVISIBLE = /[​-‍⁠﻿]/g
 const CONTROL = /[\u0000-\u001f\u007f]/
+const PHONE = /^(\+|00)?\d{7,15}$/
+const PHONE_SEPARATORS = /[\s().-]/g
+
+/** ASCII-only case folding, as ClickHouse's lower() does: a login is matched ignoring ASCII case and nothing else. */
+export function loginKey(login: string): string {
+  return login.replace(/[A-Z]+/g, m => m.toLowerCase())
+}
+
+/** An `@` between two non-empty parts is an e-mail; seven to fifteen digits (a leading + or 00, separators allowed) is a phone; anything else a username. */
+export function classifyLogin(login: string): LoginKind {
+  if (/^[^\s@]+@[^\s@]+$/.test(login)) return 'email'
+  if (PHONE.test(login.replace(PHONE_SEPARATORS, ''))) return 'phone'
+  return 'username'
+}
+
+/** A phone as the table holds it: separators removed, the digits and a leading + kept. */
+export function cleanPhone(raw: string): string {
+  const text = raw.trim()
+  return (text.startsWith('+') ? '+' : '') + text.replace(/[^\d]/g, '')
+}
+
+/** `mailto:`, <angle brackets> and quotes around a login. */
+function unwrap(piece: string): string {
+  let s = piece.trim().replace(/^mailto:/i, '')
+  const m = /^[<"'](.*)[>"']$/.exec(s)
+  if (m) s = m[1].trim()
+  return s
+}
+
+/** A line that is only a site: a scheme://, a www. host, or a host with a path. A bare `corp.example` could be a username, so it is kept. */
+function looksLikeSite(s: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^www\./i.test(s) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(s)
+}
+
+/** `login:password` is the login: the password part is dropped here and never kept or sent. */
+function dropPassword(s: string): string {
+  const m = /^([^\s:]+):\S.*$/.exec(s)
+  return m ? m[1] : s
+}
 
 /**
- * The logins of a pasted list: one per line, comma or semicolon, trimmed, empty ones dropped, an exact repeat kept once. A login the server would
- * refuse (longer than the limit, or with a control character) is left out and counted in `skipped`, so one bad line cannot fail a request of ten.
+ * The logins of a pasted text, each with the kind it was recognized as. One per line; commas and semicolons also separate logins on a line that
+ * carries no colon (a colon means a password follows, and the password may hold commas). Blank lines and repeats (ignoring ASCII case) are dropped.
  */
-export function parseLoginList(raw: string): { logins: string[]; skipped: number } {
+export function parseInputList(raw: string): ParsedInput {
   const seen = new Set<string>()
-  const logins: string[] = []
+  const entries: LoginEntry[] = []
+  const sites: string[] = []
   let skipped = 0
-  for (const piece of raw.replace(INVISIBLE, '').split(/[\r\n,;]+/)) {
-    const login = piece.trim()
-    if (!login || seen.has(login)) continue
-    seen.add(login)
-    if (login.length > LINKED_MAX_LOGIN_LENGTH || CONTROL.test(login)) {
-      skipped++
-      continue
+  for (const line of raw.replace(INVISIBLE, '').split(/[\r\n]+/)) {
+    for (const piece of line.includes(':') ? [line] : line.split(/[,;]+/)) {
+      let s = unwrap(piece)
+      if (!s) continue
+      if (looksLikeSite(s)) {
+        if (!sites.includes(s)) sites.push(s)
+        continue
+      }
+      s = dropPassword(s)
+      const kind = classifyLogin(s)
+      const login = kind === 'phone' ? cleanPhone(s) : s
+      const key = loginKey(login)
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (login.length > LINKED_MAX_LOGIN_LENGTH || CONTROL.test(login)) {
+        skipped++
+        continue
+      }
+      entries.push({ login, kind })
     }
-    logins.push(login)
   }
-  return { logins, skipped }
+  return { entries, skippedSites: sites, skipped }
+}
+
+export function kindCounts(entries: LoginEntry[]): Record<LoginKind, number> {
+  const out: Record<LoginKind, number> = { email: 0, username: 0, phone: 0 }
+  for (const e of entries) out[e.kind]++
+  return out
+}
+
+/** "3 e-mails · 5 usernames · 1 phone", without the kinds that are absent. */
+export function describeKinds(c: Record<LoginKind, number>): string {
+  const parts: string[] = []
+  if (c.email) parts.push(`${c.email} e-mail${c.email === 1 ? '' : 's'}`)
+  if (c.username) parts.push(`${c.username} username${c.username === 1 ? '' : 's'}`)
+  if (c.phone) parts.push(`${c.phone} phone${c.phone === 1 ? '' : 's'}`)
+  return parts.join(' · ')
+}
+
+/** Auto: an e-mail login looks for the username that goes with it, any other login for an e-mail address. */
+export function autoWant(kind: LoginKind): WantedLogin {
+  return kind === 'email' ? 'username' : 'email'
 }
 
 export function splitChunks<T>(items: readonly T[], size: number): T[][] {
@@ -103,12 +241,12 @@ export function cleanSite(raw: string): { ok: true; site: string } | { ok: false
 // ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The account's password makes sense for one login; sent with a list it would be tried against every name. */
-export function accountPasswordFor(logins: string[], password: string): string {
-  return logins.length === 1 ? password : ''
+export function accountPasswordFor(entries: LoginEntry[], password: string): string {
+  return entries.length === 1 ? password : ''
 }
 
 export interface AssociateOptions {
-  want: WantedLogin
+  want: WantChoice
   /** Already cleaned (cleanSite); '' for none. */
   site: string
   password: string
@@ -117,11 +255,11 @@ export interface AssociateOptions {
   before: string | null
 }
 
-export function buildAssociateBody(logins: string[], o: AssociateOptions): Record<string, unknown> {
+export function buildAssociateBody(entries: LoginEntry[], o: AssociateOptions): Record<string, unknown> {
   return {
-    items: logins.map(login => ({
-      login,
-      want: o.want,
+    items: entries.map(e => ({
+      login: e.login,
+      want: o.want === 'auto' ? autoWant(e.kind) : o.want,
       ...(o.site ? { site: o.site } : {}),
       ...(o.password ? { password: o.password } : {}),
     })),
@@ -159,6 +297,17 @@ export function clampLimit(raw: string): number {
 }
 
 // ── Answers ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The answers worth keeping after an interrupted run: the failed ones are dropped, so a second run replaces them. */
+export function keepAnswered(rows: LinkedRow[]): LinkedRow[] {
+  return rows.filter(r => !('failed' in r))
+}
+
+/** The logins of the list that have no good answer yet: the ones that failed and the ones never reached (after a Stop, or the laptop suspending). */
+export function remainingEntries(entries: LoginEntry[], rows: LinkedRow[]): LoginEntry[] {
+  const answered = new Set(keepAnswered(rows).map(r => loginKey(r.login)))
+  return entries.filter(e => !answered.has(loginKey(e.login)))
+}
 
 export function filterCandidates(candidates: LinkedCandidate[], filter: ConfidenceFilter): LinkedCandidate[] {
   return filter === 'all' ? candidates : candidates.filter(c => c.confidence === filter)
@@ -198,6 +347,11 @@ export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
     }
   }
   return [CSV_HEADER, ...lines].join('\n')
+}
+
+/** 'YYYY-MM-DD HH:MM:SS' as its day; a dash for nothing. */
+export function formatDay(ts: string | null): string {
+  return ts ? ts.slice(0, 10) : '—'
 }
 
 // ── The pivot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
