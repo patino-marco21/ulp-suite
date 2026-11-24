@@ -1,54 +1,74 @@
-# Linked Logins page: the login association and password lookups in the app, with cluster expansion — Design
+# Linked Logins page: the login association and password lookups in the app, grown into an overview of everything linked to one thing — Design
 
 Date: 2026-11-24
-Status: **stage 1 built on 2026-11-24 (branch `feat/linked-logins-page`); stage 2 not built.** Stage 1 (routes, shared functions, the page) and stage 2 (cluster expansion, built only after its measurements) are described below. The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
+Status: **stage 1 (the page as first built) is built and deployed to the real local app on 2026-11-24 (branch `feat/linked-logins-page`, not merged); the overview, decided the same day after a design review with the owner, is not built.** Build order at the end: slice 1 (counted group, one box, stage 1 fixes), slice 2 (inferred group in the card), slice 3 (hops, only if their measurement passes). The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
 Related: `2026-10-18-login-association-design.md` (the method, the confidence rules and the measured speeds this page shows), `2026-10-26-site-counts-design.md` (the session-route-twin pattern this page copies), `2026-11-21-site-directory-design.md` (the endless-list page it sits beside).
 
 ## Why
 
-`POST /api/v1/lookup/associate` (a login to the e-mail, phone or user name that belongs to the same account, with a confidence and the evidence) and `POST /api/v1/lookup/password` (the logins that use an exact password) were built on 2026-10-18 and have been API-only since. They need an API key made on the API Keys page and a client loop for a long list. Three things were offered then and not built: a page for the lookups, a bulk run for a long list of names (a client loop over chunks of 10 works), and identity-cluster expansion (pivot one or two hops). The owner asked for a page for all of it.
+`POST /api/v1/lookup/associate` (a login to the e-mail, phone or user name that belongs to the same account, with a confidence and the evidence) and `POST /api/v1/lookup/password` (the logins that use an exact password) were built on 2026-10-18 and have been API-only since. They need an API key made on the API Keys page and a client loop for a long list. Three things were offered then and not built: a page for the lookups, a bulk run for a long list of names (a client loop over chunks of 10 works), and identity-cluster expansion (pivot one or two hops). The owner asked for a page for all of it, and after trying stage 1 asked for more: **whenever any one thing is entered, a snapshot of everything associated and linked to it.** Stage 1 is the engine of that; the overview below is the page it grows into.
 
 ## Scope
 
-One page, **Linked Logins** at `/linked`, with two modes (login to linked identities, password to logins), a pasted list run in chunks, and cluster expansion by click. Not in scope: a new method for finding links (the page shows what `associateLogin` and `lookupPassword` already compute), storing results (nothing is saved server side, as with Batch Lookup), a graph drawing.
+One page, **Linked Logins** at `/linked`. Stage 1 gave it two modes (login to linked identities, password to logins) and a pasted list run in chunks; the overview replaces the modes with one box and adds a card per entered thing. Not in scope: a new method for finding links (the inferred sections show what `associateLogin` and `lookupPassword` already compute), storing results (nothing is saved, as with Batch Lookup), a graph drawing, sites and full ULP lines as inputs.
 
-## Stage 1: routes, shared functions, the page
+## Stage 1: routes, shared functions, the page (built)
 
 ### Server
 
 The page cannot call the v1 routes: they take an API key, and the other pages use session-authenticated twins (`/api/lookup/counts` is the twin of `/api/v1/lookup/counts`, both calling `answerSiteCounts`). So:
 
-- `lib/login-association-answer.ts` (new): `answerAssociate(body, { run })` and `answerPasswordLookup(body, { run })`, each returning `{ status, json }`, as `answerSiteCounts` does. They hold what the v1 routes do inline now: body checks, the imported-window parse, `parseAssociateItem`, the pool of 3, the result shaping (`toJson`), the "ClickHouse is not reachable" 503 and the password route's 408 and 500 mapping. The SQL is untouched.
-- `app/api/v1/lookup/associate/route.ts` and `.../password/route.ts` keep the API-key check and the request log and call the shared functions. Their behaviour does not change.
-- `app/api/lookup/associate/route.ts` and `app/api/lookup/password/route.ts` (new): `validateRequest(request)` (any signed-in user, as the other session routes), then the same shared function.
-- A password is read from the POST body only. It is never logged, never echoed in a response or an error, and the new routes keep the v1 rule that an error carries a kind, never a query text.
+- `lib/login-association-answer.ts`: `answerAssociate(body, run)` and `answerPasswordLookup(body, run)`, each returning `{ status, json }`, as `answerSiteCounts` does. They hold what the v1 routes did inline: body checks, the imported-window parse, `parseAssociateItem`, the pool of 3, the result shaping (`toJson`), the "ClickHouse is not reachable" 503 and the password route's 408 and 500 mapping. The SQL is untouched.
+- `app/api/v1/lookup/associate/route.ts` and `.../password/route.ts` keep the API-key check and the request log and call the shared functions. Their behaviour did not change.
+- `app/api/lookup/associate/route.ts` and `app/api/lookup/password/route.ts`: `validateRequest(request)` (any signed-in user, as the other session routes), then the same shared function.
+- A password is read from the POST body only. It is never logged, never echoed in a response or an error, and an error carries a kind, never a query text.
 
-### The page
+### The page as first built
 
 `app/linked/page.tsx`, a sidebar entry "Linked Logins" in the Search group below Site Directory, `useAuth(true)`.
 
 **Mode switch:** "Login to linked identities" and "Password to logins". The mode and the inputs are kept in the page's memory only; a password is never put in the URL, `localStorage` or Saved Searches.
 
 **Login mode.**
-- A textarea (or a `.txt` file, up to the same size cap Site Counts uses): one login per line, blank lines and repeats dropped, at most `LINKED_MAX_PER_LIST` = 200 per run (20 requests of 10; at a few seconds a login and three at a time that is a few minutes, and the Stop button ends it earlier).
+- A textarea (or a `.txt` file up to 2 MB): one login per line, blank lines and repeats dropped, at most `LINKED_MAX_PER_LIST` = 200 per run (20 requests of 10; at a few seconds a login and three at a time that is a few minutes, and the Stop button ends it earlier).
 - Options for the whole run: what to find (`email`, `username`, `phone`), an optional site, the imported-window filter (`ImportedWindowFilter`, as Batch Lookup and Site Counts).
-- An optional account password, shown only when exactly one login is pasted (the route takes `password` per item and a password for 100 logins would mean nothing).
+- An optional account password, shown only when exactly one login is pasted.
 - The run sends chunks of `ASSOCIATE_LIMITS.maxItems` (10) in order, with progress and a Stop button (an `AbortController`, as Site Counts). A chunk that fails shows its logins as failed with the reason and the run goes on.
-- One collapsible block per login, as Batch Lookup shows its hits: the login, a count of candidates, and a mark when the answer is `too_common`, `anchored` or has `errors`. Opened, it lists the candidates, each with a confidence badge, the login and the evidence, plus `candidates_total` when more exist than the 10 returned and the sites the login is known from (`login_sites`).
+- One collapsible block per login: the login, a count of candidates, and a mark when the answer is `too_common`, `anchored` or has `errors`. Opened, it lists the candidates, each with a confidence badge, the login and the evidence, plus `candidates_total` when more exist than the 10 returned and the sites the login is known from (`login_sites`).
 - Chips narrow the candidates by confidence (all, high, medium, low), and the CSV download writes what the chips show.
 
 **Password mode.**
-- A masked password input with a reveal toggle, a type (`email`, `username`, `phone`, `any`), an optional domain, a limit (default 100, at most 1000) and the imported window. One password per run.
+- A masked password input with a reveal toggle (**replaced by the one box below**), a type (`email`, `username`, `phone`, `any`), an optional domain, a limit (default 100, at most 1000) and the imported window. One password per run.
 - Rows: login, type, number of sites, up to 5 domains, rows. A `partial` banner says the scan stopped at 100,000 matching rows and suggests narrowing with a domain; a 408 shows the same hint instead of rows.
 - Each login row has **Find linked**, which switches to login mode with that login filled in and the site pre-set when the row has exactly one domain. Nothing runs until the owner presses the button. The lookup asks for the other kind of login: a username for an e-mail login, an e-mail address for any other.
 
 **Pure logic in `lib/linked-input.ts`** (so it is unit-tested, as `lib/batch-input.ts` and `lib/site-counts-input.ts` are): parsing the pasted list, the chunking, the confidence filter, the CSV text, the request bodies. The page holds state and layout only.
 
-### Not changed
+Stage 1 changed no query, no DDL, no import path and not `PARSER_REVISION`; its proof was the route and library tests plus the live probe (`LA_LIVE=1`: 12 of 12 found, all high, slowest call 3.4 s, both routes 1.4 s end to end).
 
-The queries, the DDL, the import path, `PARSER_REVISION`. So no rehearsal of the import stack is due; the proof for stage 1 is the existing route and library tests plus the live probes (`LA_LIVE=1`) run once against the live table after the refactor.
+## The overview (decided 2026-11-24)
 
-## Stage 2: cluster expansion
+**Inputs.** E-mail, username and phone, told apart by shape (an `@` is an e-mail; seven or more digits with only separators and a leading `+` is a phone; anything else a username), and a password. Not accepted: a full ULP line (a `login:password` line uses the login part, and the password part is dropped and never sent), and a site or URL (a line that is only a site is skipped and listed above the results; Site Counts and the Site Directory own sites). An unrecognized word is a username.
+
+**One box.** The mode switch and the masked field go. One box takes the input; a chip beside it shows the detected kind (E-mail, Username, Phone, Password) and a click changes it. A bare word could be a username or a password, so the chip never chooses Password by itself: the owner clicks it. The password is shown as typed (the app runs on one local machine, the owner's call); it is still never put in a URL, `localStorage`, a log line or an error.
+
+**"Look for" is Auto.** Per line, an e-mail line looks for its username and any other line for an e-mail address; E-mail, Username and Phone stay as overrides for the whole run. Phones are cleaned of spaces, dashes, dots and brackets, keeping the digits and a leading `+`, because a login is stored as typed.
+
+**The card for one login**, in two labelled groups so that a guess never looks like a fact:
+- **Counted from the table:** *Exposure and where it appears* (rows, distinct sites, first and last imported, the top sites with their rows and the login types seen there) and *Passwords it uses* (the distinct passwords seen, shown in clear as on the Credentials page, each with the sites and rows it appears on).
+- **Inferred, check the evidence:** *Linked identities* (the stage 1 candidates with confidence and evidence) and *Password reuse and hops* (other logins that share its passwords; the hops are slice 3).
+
+Every section is its own request, run in parallel, with its own spinner and its own error, so the counts appear first and the 3-14 s association last. A very common handle (the association already says `too_common`) gets a count capped at 100,000 rows, shown as "more than 100,000", with the notice that it cannot be attributed to one person. The card never states "same person" and never shows an overall score: every result is a lead, and the evidence stays on each row and in the CSV.
+
+**The card for a password:** the stage 1 table of logins that use it, plus a counted summary (how many logins, how many sites, first and last imported, the top sites). Each login row opens its own overview.
+
+**Lists.** A pasted list keeps the compact rows of stage 1; clicking a row opens that login's overview, fetched on demand (an overview is several queries, so a list of 100 does not open 100). A **Run the rest** button re-sends the logins that failed or were never reached (after a Stop, a failed chunk, or the laptop suspending mid-run) and keeps the answers already shown.
+
+**Export and memory.** CSV with one labelled block per section, each marked facts or inferred, with the formula guard of the other exports. The page keeps nothing: a reload loses the results and the CSV is the save. No deep links: nothing entered goes into the address bar.
+
+**Who and load.** Every signed-in user, as Batch Lookup. No pause while an import runs: each query is capped at 40 s and three run at once. The owner says if an import stalls during a run, and a pause rule is added then.
+
+## Slice 3: cluster expansion (hops), only if the measurement passes
 
 **Behaviour (decided with the owner).**
 - A candidate that qualifies gets an **Expand** button. One click runs one more hop and nests the answer under that candidate; a nested candidate can be expanded once more. The tree is two hops deep at most.
@@ -56,20 +76,25 @@ The queries, the DDL, the import path, `PARSER_REVISION`. So no rehearsal of the
 - The page drops any login already in the tree (the root included), so a hop never repeats one and a cycle cannot form.
 - The path is the nesting: each level shows its own confidence and evidence, so the owner can judge every link on the way, and removing a branch is closing it.
 
-**How a hop runs.** A hop is one more `POST /api/lookup/associate` with the candidate as the login, so stage 2 is expected to need little or no server code. That is a hypothesis to prove first, not a fact:
+**The gate.** The tree is built only if the measurement shows a hop from an e-mail candidate answering in about 10 s or less at the median and adding a new high-confidence link for at least 1 in 4 starting logins. Both numbers are the owner's starting guesses and can move. If the measurement misses, each candidate gets a **Look up this login** button that loads it into the box, and the owner chains hops by hand.
+
+**How a hop runs.** A hop is one more `POST /api/lookup/associate` with the candidate as the login, so the tree is expected to need little or no server code. That is a hypothesis to prove first, not a fact:
 
 1. **Measure before building** (cold runs on the live container, synthetic-by-construction probes as `login-association.live.test.ts` does): does an e-mail address used as the `login` of a hop return useful links, which `want` a hop should ask for (the lookup has no "any": three wants cost three lookups of a few seconds each), what the site hint from the parent's evidence adds, and how long a hop takes at its median and its worst.
-2. **Set from the numbers:** which `want` the Expand button asks for (one, or a small selector), the depth limit (2 unless the numbers say 1) and how many qualifying candidates a node offers.
+2. **Set from the numbers:** which `want` the Expand button asks for (one, or a small selector), the depth limit (2 unless the numbers say 1), how many qualifying candidates a node offers, and whether the CSV carries the nested hops (a depth and a parent column).
 3. **If a hop needs server work** (a dedicated anchor on the parent's site, a hop budget), it gets its own tests, a live probe and, because it would change a query, the matching proof on a real ClickHouse before it ships.
 
 ## Build order
 
-1. Branch `feat/linked-logins-page` (spec first, then stage 1).
-2. Stage 1: shared functions with the v1 routes switched over (existing tests must pass unchanged), the two session routes with tests, `lib/linked-input.ts` with tests, the page, the sidebar entry, README and the `/docs` entry. Typecheck of the app, `scripts/` and `__tests__/`, test, lint and build (the CI gate), then a look at the built page on the isolated stack in `docker-compose.rehearsal.yml` (`next dev` cannot hydrate this app because of the CSP, so the check uses the built image), then merge.
-3. Stage 2: the measurement note first (a file under `.scratch/linked-logins-page/`, with the numbers and no values), then the expansion, then the same gate.
+Each slice is deployed to the real local app for the owner's feedback (rollback tag first), then merged.
+
+1. **Slice 1 (counted group and the box).** The stage 1 fixes (Auto, phone cleanup, odd lines, Run the rest, the unmasked password), the one box with its type chip, the compact rows opening into a card, and the counted group with its new session routes. Because it adds queries, its gate is a measurement on the live table first (cold runs, a rare, a medium and a common handle, only counts and timings kept; a note under `.scratch/linked-logins-page/`) and a live parity test of the counted answers against a plain scan, as `site-counts.live.test.ts` does. Then typecheck of the app, `scripts/` and `__tests__/`, test and lint.
+2. **Slice 2 (inferred group).** Linked identities and password reuse inside the card, through the stage 1 routes; no new query is expected.
+3. **Slice 3 (hops).** Only if the measurement above passes; otherwise the Look up this login button.
 
 ## Decisions that are not obvious
 
-- Separate page, not a third tab on Batch Lookup: Batch Lookup answers "which rows does this login or e-mail have", this page answers "which other logins are the same account"; the inputs, the result shape and the cost (seconds a login against milliseconds) differ, and `app/lookup/page.tsx` is already 412 lines.
+- Separate page, not a third tab on Batch Lookup: Batch Lookup answers "which rows does this login or e-mail have", this page answers "which other logins are the same account" and now gives an overview; the inputs, the result shape and the cost (seconds a login against milliseconds) differ, and `app/lookup/page.tsx` is already 412 lines.
 - The shared functions take the query runner as an argument, as the library does, so the route tests keep using a fake and the live probe uses the real one.
-- No server-side storage of runs or clusters: a cluster holds logins found from a password, and the app keeps passwords out of everything it stores.
+- No server-side storage of runs, overviews or clusters, and nothing in browser storage: an overview holds logins found from a password, and the app keeps passwords out of everything it stores.
+- The password box is not masked because the owner runs the app on one local machine; that changes only what is shown on screen, not what is logged, stored or put in a URL.
