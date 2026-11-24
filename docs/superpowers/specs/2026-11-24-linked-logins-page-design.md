@@ -1,7 +1,7 @@
 # Linked Logins page: the login association and password lookups in the app, grown into an overview of everything linked to one thing — Design
 
 Date: 2026-11-24
-Status: **stage 1 and slice 1 of the overview (the one box, Auto, Run the rest, the counted group) are built on branch `feat/linked-logins-page`; slice 1 is deployed to the real local app once Task 7 of its plan has run, and nothing is merged yet; slice 2 (the inferred group in the card) and slice 3 (hops) are not built.** Build order at the end: slice 1 (counted group, one box, stage 1 fixes), slice 2 (inferred group in the card), slice 3 (hops, only if their measurement passes). The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
+Status: **stage 1 and slice 1 of the overview (the one box, Auto, Run the rest, the counted group) are built on branch `feat/linked-logins-page`; slice 1 is deployed to the real local app; slice 2 (the inferred group in the card) and slice 3 (hops: measured, the tree not built, an Open button on every login instead) are built and deployed with the next image; nothing is merged yet.** Build order at the end: slice 1 (counted group, one box, stage 1 fixes), slice 2 (inferred group in the card), slice 3 (hops, only if their measurement passes). The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
 Related: `2026-10-18-login-association-design.md` (the method, the confidence rules and the measured speeds this page shows), `2026-10-26-site-counts-design.md` (the session-route-twin pattern this page copies), `2026-11-21-site-directory-design.md` (the endless-list page it sits beside).
 
 ## Why
@@ -68,7 +68,7 @@ Every section is its own request, run in parallel, with its own spinner and its 
 
 **Who and load.** Every signed-in user, as Batch Lookup. No pause while an import runs: each query is capped at 40 s and three run at once. The owner says if an import stalls during a run, and a pause rule is added then.
 
-## Slice 3: cluster expansion (hops), only if the measurement passes
+## Slice 3: cluster expansion (hops): measured, the tree is not built
 
 **Behaviour (decided with the owner).**
 - A candidate that qualifies gets an **Expand** button. One click runs one more hop and nests the answer under that candidate; a nested candidate can be expanded once more. The tree is two hops deep at most.
@@ -77,6 +77,8 @@ Every section is its own request, run in parallel, with its own spinner and its 
 - The path is the nesting: each level shows its own confidence and evidence, so the owner can judge every link on the way, and removing a branch is closing it.
 
 **The gate.** The tree is built only if the measurement shows a hop from an e-mail candidate answering in about 10 s or less at the median and adding a new high-confidence link for at least 1 in 4 starting logins. Both numbers are the owner's starting guesses and can move. If the measurement misses, each candidate gets a **Look up this login** button that loads it into the box, and the owner chains hops by hand.
+
+**The outcome (measured on the live table, 2026-11-24).** Two seed sets, 76 starting logins in all: 16 pairs built to hold one username and one e-mail address on a site, and 60 ordinary handles (24 of them had a high candidate to hop from). 86 hops ran (each high candidate, at most two per seed, asked once for a username and once for an e-mail address): median 2.8 s, p90 6 s, worst 9.6 s, none timed out, so the latency half of the gate passes. **No hop found a new high-confidence link: 0 of 76 starting logins** (the gate needs 1 in 4), so the gain half fails. High links do not chain on this data: a login's high candidates are its own pair, and hopping from them returns the same pair. The tree is therefore not built and the fallback is: every login that a result row, a candidate or a sharer of a password names has an **Open** button that opens its own overview, so a hop is one click and the owner follows a link by hand. Numbers: `.scratch/linked-logins-page/measurement-counted.md`, section "Hops".
 
 **How a hop runs.** A hop is one more `POST /api/lookup/associate` with the candidate as the login, so the tree is expected to need little or no server code. That is a hypothesis to prove first, not a fact:
 
@@ -90,7 +92,7 @@ Each slice is deployed to the real local app for the owner's feedback (rollback 
 
 1. **Slice 1 (counted group and the box).** The stage 1 fixes (Auto, phone cleanup, odd lines, Run the rest, the unmasked password), the one box with its type chip, the compact rows opening into a card, and the counted group with its new session routes. Because it adds queries, its gate is a measurement on the live table first (cold runs, a rare, a medium and a common handle, only counts and timings kept; a note under `.scratch/linked-logins-page/`) and a live parity test of the counted answers against a plain scan, as `site-counts.live.test.ts` does. Then typecheck of the app, `scripts/` and `__tests__/`, test and lint.
 2. **Slice 2 (inferred group).** Linked identities and password reuse inside the card, through the stage 1 routes; no new query is expected.
-3. **Slice 3 (hops).** Only if the measurement above passes; otherwise the Look up this login button.
+3. **Slice 3 (hops).** Measured: the gain half of the gate failed (0 of 76 starting logins), so the Open button on every login a row or the card names is built instead of the tree.
 
 ## Decisions that are not obvious
 

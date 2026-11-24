@@ -83,6 +83,9 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
                 <div className="font-mono text-xs break-all">{c.login}</div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">{c.evidence}</div>
               </div>
+              <Button size="sm" variant="ghost" className="h-6 text-[11px] shrink-0" title="Open the overview of this login" onClick={() => onOverview(c.login)}>
+                <Layers className="mr-1 h-3 w-3" />Open
+              </Button>
               <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={() => onCopy(c.login, "Login")}>
                 <Copy className="h-3 w-3" />
               </Button>

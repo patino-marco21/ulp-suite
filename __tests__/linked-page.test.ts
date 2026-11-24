@@ -68,6 +68,7 @@ describe('Linked Logins page', () => {
     expect(card).toContain('all time')
     expect(card).toContain('at least')
     expect(loginResults).toContain('onOverview')
+    expect(loginResults).toContain('onOverview(c.login)')
     expect(passwordResults).toContain('onOverview')
   })
 
