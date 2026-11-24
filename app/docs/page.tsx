@@ -606,7 +606,7 @@ export default function DocsPage() {
                 <CardDescription className="text-muted-foreground mt-2">
                   Which other logins belong to the same account as a login: an e-mail address for a username, or the reverse. A ULP line never pairs the two, so the link is inferred
                   from the account&apos;s own password (on the site the login is known from, and anywhere else); the handle alone is weak evidence. Every candidate has a confidence
-                  (high, medium or low) and the evidence behind it. These are heuristics, not proof.
+                  (high, medium or low) and the evidence behind it. These are heuristics, not proof. The Linked Logins page (<code>/linked</code>) runs this lookup and the password lookup in the app, with no key.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">

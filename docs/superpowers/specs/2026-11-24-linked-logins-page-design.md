@@ -1,7 +1,7 @@
 # Linked Logins page: the login association and password lookups in the app, with cluster expansion — Design
 
 Date: 2026-11-24
-Status: **design approved 2026-11-24, not built.** Stage 1 (routes, shared functions, the page) and stage 2 (cluster expansion, built only after its measurements) are described below. The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
+Status: **stage 1 built on 2026-11-24 (branch `feat/linked-logins-page`); stage 2 not built.** Stage 1 (routes, shared functions, the page) and stage 2 (cluster expansion, built only after its measurements) are described below. The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
 Related: `2026-10-18-login-association-design.md` (the method, the confidence rules and the measured speeds this page shows), `2026-10-26-site-counts-design.md` (the session-route-twin pattern this page copies), `2026-11-21-site-directory-design.md` (the endless-list page it sits beside).
 
 ## Why
@@ -40,7 +40,7 @@ The page cannot call the v1 routes: they take an API key, and the other pages us
 **Password mode.**
 - A masked password input with a reveal toggle, a type (`email`, `username`, `phone`, `any`), an optional domain, a limit (default 100, at most 1000) and the imported window. One password per run.
 - Rows: login, type, number of sites, up to 5 domains, rows. A `partial` banner says the scan stopped at 100,000 matching rows and suggests narrowing with a domain; a 408 shows the same hint instead of rows.
-- Each login row has **Find linked**, which switches to login mode with that login filled in and the site pre-set when the row has exactly one domain. Nothing runs until the owner presses the button.
+- Each login row has **Find linked**, which switches to login mode with that login filled in and the site pre-set when the row has exactly one domain. Nothing runs until the owner presses the button. The lookup asks for the other kind of login: a username for an e-mail login, an e-mail address for any other.
 
 **Pure logic in `lib/linked-input.ts`** (so it is unit-tested, as `lib/batch-input.ts` and `lib/site-counts-input.ts` are): parsing the pasted list, the chunking, the confidence filter, the CSV text, the request bodies. The page holds state and layout only.
 
