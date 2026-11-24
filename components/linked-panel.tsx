@@ -18,9 +18,9 @@ import { LinkedOverview, type OverviewLookup } from "@/components/linked-overvie
 import { LinkedGuide } from "@/components/linked-guide"
 import { ConfidenceLegend } from "@/components/linked-confidence"
 import {
-  LINKED_MAX_FILE_BYTES, LINKED_MAX_PER_LIST, LINKED_MAX_SKIPPED_SHOWN, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LIMIT,
+  LINKED_MAX_FILE_BYTES, LINKED_MIN_EVIDENCE_PASSWORD, LINKED_MAX_PER_LIST, LINKED_MAX_SKIPPED_SHOWN, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LIMIT,
   accountPasswordFor, buildAssociateBody, buildPasswordBody, classifyLogin, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget,
-  keepAnswered, kindCounts, linkedCsv, parseInputList, remainingEntries, rowMatches, splitChunks, summarizeRun,
+  keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList, passwordCounts, remainingEntries, rowMatches, splitChunks, summarizeRun,
   type AssociateResultJson, type ConfidenceFilter, type CountedPasswordSummaryJson, type InputMode, type LinkedRow, type LoginEntry,
   type PasswordRowJson, type PasswordType, type WantChoice,
 } from "@/lib/linked-input"
@@ -104,13 +104,16 @@ export function LinkedPanel() {
   const canRunPassword = isPassword && password !== "" && passwordOneLine && site.ok && !pwLoading
 
   const kindChips = describeKinds(kinds).split(" · ").filter(Boolean)
+  const pwCounts = passwordCounts(entries)
+  // The Options field is for one login that was not written with its own password.
+  const askAccountPassword = !isPassword && entries.length === 1 && !entries[0].password
   const visibleRows = rows.filter(row => rowMatches(row, filter))
   const summary = summarizeRun(rows)
   const windowSet = Boolean(importedWindow.after || importedWindow.before)
   // What the closed Options section holds, so a setting that is on is never out of sight.
   const activeOptions = (isPassword
     ? [pwType !== "any" ? `${pwType} logins` : "", clampLimit(limitInput) !== PASSWORD_DEFAULT_LIMIT ? `show ${clampLimit(limitInput)}` : "", siteValue ? `site ${siteValue}` : "", windowSet ? "import window" : ""]
-    : [want !== "auto" ? `look for ${want}` : "", siteValue ? `site ${siteValue}` : "", entries.length === 1 && accountPassword ? "password given" : "", windowSet ? "import window" : ""]
+    : [want !== "auto" ? `look for ${want}` : "", siteValue ? `site ${siteValue}` : "", askAccountPassword && accountPassword ? "password given" : "", windowSet ? "import window" : ""]
   ).filter(Boolean)
   // A site that is not a site must be seen: it is what keeps the button off.
   const optionsShown = optionsOpen || !site.ok
@@ -160,7 +163,8 @@ export function LinkedPanel() {
           })
           const json = await res.json()
           if (!res.ok || !json.success) throw new Error(json.error || `Lookup failed (${res.status})`)
-          batch = (json.results as AssociateResultJson[]).map(result => ({ login: result.login, result }))
+          const sentPassword = new Set(chunk.filter(entry => entry.password).map(entry => loginKey(entry.login)))
+          batch = (json.results as AssociateResultJson[]).map(result => ({ login: result.login, result, withPassword: sentPassword.has(loginKey(result.login)) }))
         } catch (err) {
           if (controller.signal.aborted) break
           const message = err instanceof Error ? err.message : "Lookup failed"
@@ -232,7 +236,7 @@ export function LinkedPanel() {
   /** The Look up button: one login opens its overview in the page, a list is checked one by one. */
   function startLookup() {
     if (entries.length === 1) {
-      startSingle(entries[0], { want, site: siteValue, password: accountPasswordFor(entries, accountPassword), after: importedAfterIso, before: importedBeforeIso })
+      startSingle(entries[0], { want, site: siteValue, password: entries[0].password || accountPasswordFor(entries, accountPassword), after: importedAfterIso, before: importedBeforeIso })
     } else {
       void runEntries(entries, [])
     }
@@ -286,12 +290,17 @@ export function LinkedPanel() {
           <label htmlFor="linked-box" className="text-xs font-medium">
             {isPassword ? "The password, as typed" : `E-mails, usernames or phones, one per line (up to ${LINKED_MAX_PER_LIST})`}
           </label>
+          {!isPassword && (
+            <p className="text-[10px] text-muted-foreground">
+              Write <span className="font-mono">login:password</span> to match on the password too: the e-mail that uses the same one is the strongest link.
+            </p>
+          )}
           <Textarea
             id="linked-box"
             value={rawInput}
             onChange={e => { setRawInput(e.target.value); setFileName(null) }}
             onKeyDown={onBoxKey}
-            placeholder={isPassword ? "the password, exactly as it is" : "alice_w\nbob.example@mail.test\n+1 (555) 010-0100\n..."}
+            placeholder={isPassword ? "the password, exactly as it is" : "alice_w:her-password\nbob.example@mail.test\n+1 (555) 010-0100\n..."}
             className="resize-none font-mono text-xs min-h-[160px]"
             spellCheck={false}
             disabled={running}
@@ -304,6 +313,12 @@ export function LinkedPanel() {
                 <>
                   {kindChips.length > 0 && <span className="text-[10px] text-muted-foreground">Recognized</span>}
                   {kindChips.map(chip => <Badge key={chip} variant="secondary" className="text-[10px] font-normal">{chip}</Badge>)}
+                  {pwCounts.given > 0 && <Badge variant="secondary" className="text-[10px] font-normal">{pwCounts.given} with a password</Badge>}
+                  {pwCounts.tooShort > 0 && (
+                    <span className="text-[10px] text-amber-500">
+                      {pwCounts.tooShort} password{pwCounts.tooShort === 1 ? " is" : "s are"} under {LINKED_MIN_EVIDENCE_PASSWORD} characters: sent, but not evidence
+                    </span>
+                  )}
                   {overLimit && <span className="text-[11px] font-medium text-destructive">{entries.length} is too many</span>}
                   {parsed.skipped > 0 && <span className="text-[10px] text-muted-foreground">{parsed.skipped} skipped (too long or odd characters)</span>}
                 </>
@@ -434,7 +449,7 @@ export function LinkedPanel() {
                   : <p className="text-[10px] text-muted-foreground">{isPassword ? "Optional. Keeps a very common password from timing out." : "Optional. Narrows the search to what the login did on that site."}</p>}
               </div>
 
-              {!isPassword && entries.length === 1 && (
+              {askAccountPassword && (
                 <div className="space-y-1">
                   <label className="text-xs font-medium">A password the account uses</label>
                   <Input

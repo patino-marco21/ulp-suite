@@ -16,6 +16,8 @@ export const LINKED_MAX_FILE_BYTES = 2 * 1024 * 1024
 export const PASSWORD_DEFAULT_LIMIT = 100
 export const PASSWORD_MAX_LIMIT = 1000
 export const PASSWORD_MAX_LENGTH = 256
+/** A shorter password is never evidence across sites (ASSOCIATE_LIMITS.minReusePasswordLength): given with a login it is sent, but it does not narrow anything. */
+export const LINKED_MIN_EVIDENCE_PASSWORD = 8
 /** Lines that were only a site, listed above the results (the rest are counted in the note). */
 export const LINKED_MAX_SKIPPED_SHOWN = 20
 
@@ -48,7 +50,10 @@ export interface AssociateResultJson {
 }
 
 /** A login of the run: answered, or failed with the reason (its chunk's request failed). */
-export type LinkedRow = { login: string; result: AssociateResultJson } | { login: string; failed: string }
+export type LinkedRow =
+  /** `withPassword`: the login was looked up with the password written after it. */
+  | { login: string; result: AssociateResultJson; withPassword?: boolean }
+  | { login: string; failed: string }
 
 /** One row of POST /api/lookup/password. */
 export interface PasswordRowJson {
@@ -111,6 +116,8 @@ export interface CountedPasswordSummaryJson {
 export interface LoginEntry {
   login: string
   kind: LoginKind
+  /** The password written after the login (`login:password`): the account's own, sent with this login only and kept nowhere. */
+  password?: string
 }
 
 export interface ParsedInput {
@@ -158,43 +165,69 @@ function looksLikeSite(s: string): boolean {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^www\./i.test(s) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(s)
 }
 
-/** `login:password` is the login: the password part is dropped here and never kept or sent. */
-function dropPassword(s: string): string {
-  const m = /^([^\s:]+):\S.*$/.exec(s)
-  return m ? m[1] : s
+/**
+ * `login:password`: the login is what comes before the first colon, the password everything after it (a password may hold colons, so the first one
+ * splits). A space after the colon is not part of the password. A line that starts with a colon has no login to split off and is left whole.
+ */
+function splitPassword(s: string): { login: string; password: string } {
+  const i = s.indexOf(':')
+  if (i <= 0) return { login: s, password: '' }
+  return { login: unwrap(s.slice(0, i)), password: s.slice(i + 1).trim() }
 }
 
 /**
- * The logins of a pasted text, each with the kind it was recognized as. One per line; commas and semicolons also separate logins on a line that
- * carries no colon (a colon means a password follows, and the password may hold commas). Blank lines and repeats (ignoring ASCII case) are dropped.
+ * The logins of a pasted text, each with the kind it was recognized as and the password written after it (`login:password`), if any. One per line;
+ * commas and semicolons also separate logins on a line that carries no colon (a colon means a password follows, and the password may hold commas).
+ * Blank lines and repeats (ignoring ASCII case) are dropped; a repeat without a password lends its password to the first copy that has none.
  */
 export function parseInputList(raw: string): ParsedInput {
   const seen = new Set<string>()
+  const byKey = new Map<string, LoginEntry>()
   const entries: LoginEntry[] = []
   const sites: string[] = []
   let skipped = 0
   for (const line of raw.replace(INVISIBLE, '').split(/[\r\n]+/)) {
     for (const piece of line.includes(':') ? [line] : line.split(/[,;]+/)) {
-      let s = unwrap(piece)
+      const s = unwrap(piece)
       if (!s) continue
       if (looksLikeSite(s)) {
         if (!sites.includes(s)) sites.push(s)
         continue
       }
-      s = dropPassword(s)
-      const kind = classifyLogin(s)
-      const login = kind === 'phone' ? cleanPhone(s) : s
+      const { login: head, password } = splitPassword(s)
+      if (!head) continue
+      const kind = classifyLogin(head)
+      const login = kind === 'phone' ? cleanPhone(head) : head
+      const passwordOk = password.length <= PASSWORD_MAX_LENGTH && !CONTROL.test(password)
       const key = loginKey(login)
-      if (seen.has(key)) continue
+      if (seen.has(key)) {
+        const first = byKey.get(key)
+        if (first && !first.password && password && passwordOk) first.password = password
+        continue
+      }
       seen.add(key)
-      if (login.length > LINKED_MAX_LOGIN_LENGTH || CONTROL.test(login)) {
+      if (login.length > LINKED_MAX_LOGIN_LENGTH || CONTROL.test(login) || !passwordOk) {
         skipped++
         continue
       }
-      entries.push({ login, kind })
+      const entry: LoginEntry = password ? { login, kind, password } : { login, kind }
+      byKey.set(key, entry)
+      entries.push(entry)
     }
   }
   return { entries, skippedSites: sites, skipped }
+}
+
+/** The logins that came with a password, and how many of those passwords are too short to be evidence. */
+export function passwordCounts(entries: LoginEntry[]): { given: number; tooShort: number } {
+  let given = 0
+  let tooShort = 0
+  for (const e of entries) {
+    if (!e.password) continue
+    given++
+    if (e.password.length < LINKED_MIN_EVIDENCE_PASSWORD) tooShort++
+  }
+  return { given, tooShort }
 }
 
 export function kindCounts(entries: LoginEntry[]): Record<LoginKind, number> {
@@ -257,12 +290,16 @@ export interface AssociateOptions {
 
 export function buildAssociateBody(entries: LoginEntry[], o: AssociateOptions): Record<string, unknown> {
   return {
-    items: entries.map(e => ({
-      login: e.login,
-      want: o.want === 'auto' ? autoWant(e.kind) : o.want,
-      ...(o.site ? { site: o.site } : {}),
-      ...(o.password ? { password: o.password } : {}),
-    })),
+    items: entries.map(e => {
+      // The password written after the login wins over the one of the Options field.
+      const password = e.password || o.password
+      return {
+        login: e.login,
+        want: o.want === 'auto' ? autoWant(e.kind) : o.want,
+        ...(o.site ? { site: o.site } : {}),
+        ...(password ? { password } : {}),
+      }
+    }),
     ...(o.after ? { imported_after: o.after } : {}),
     ...(o.before ? { imported_before: o.before } : {}),
   }

@@ -1,4 +1,4 @@
-import { AtSign, KeyRound, Phone, User } from "lucide-react"
+import { AtSign, Key, KeyRound, Phone, User } from "lucide-react"
 import type { ReactNode } from "react"
 
 function Item({ icon, name, children }: { icon: ReactNode; name: string; children: ReactNode }) {
@@ -27,7 +27,8 @@ export function LinkedGuide({ mode }: { mode: "logins" | "password" }) {
             <Item icon={<AtSign className="h-4 w-4" />} name="An e-mail address">finds the usernames that go with it.</Item>
             <Item icon={<User className="h-4 w-4" />} name="A username">finds the e-mail addresses it goes with.</Item>
             <Item icon={<Phone className="h-4 w-4" />} name="A phone number">is cleaned of spaces, dashes and brackets, then looked up like a username.</Item>
-            <Item icon={<KeyRound className="h-4 w-4" />} name="A password">switch the box to “A password” to see every login that uses it.</Item>
+            <Item icon={<Key className="h-4 w-4" />} name="A login with its password">written alice_w:the-password (also one per line in a .txt) finds the e-mail address that uses the same password: the strongest link the search has.</Item>
+            <Item icon={<KeyRound className="h-4 w-4" />} name="A password alone">switch the box to “A password” to see every login that uses it.</Item>
           </ul>
           <div className="flex flex-col gap-1.5 rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground">
             <p><span className="font-medium text-foreground">One login</span> opens its overview right here: what the table holds, the logins linked to it, and who shares its passwords.</p>

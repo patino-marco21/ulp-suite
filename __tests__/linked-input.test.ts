@@ -1,10 +1,10 @@
 import { describe, test, expect } from 'vitest'
 import { ASSOCIATE_LIMITS, PASSWORD_LOOKUP_LIMITS, parseAssociateItem, parsePasswordLookup } from '@/lib/login-association'
 import {
-  LINKED_MAX_LOGIN_LENGTH, LINKED_MAX_PER_LIST, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LENGTH, PASSWORD_MAX_LIMIT,
+  LINKED_MAX_LOGIN_LENGTH, LINKED_MAX_PER_LIST, LINKED_MIN_EVIDENCE_PASSWORD, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LENGTH, PASSWORD_MAX_LIMIT,
   accountPasswordFor, autoWant, buildAssociateBody, buildPasswordBody, classifyLogin, cleanPhone, cleanSite, clampLimit, confidenceCounts,
   describeKinds, filterCandidates, findLinkedTarget, formatDay, keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList,
-  remainingEntries, rowMatches, splitChunks, summarizeRun,
+  passwordCounts, remainingEntries, rowMatches, splitChunks, summarizeRun,
   type AssociateResultJson, type LinkedRow, type LoginEntry,
 } from '@/lib/linked-input'
 
@@ -24,6 +24,7 @@ describe('the limits agree with the server', () => {
     expect(PASSWORD_MAX_LENGTH).toBe(PASSWORD_LOOKUP_LIMITS.maxPasswordLength)
     expect(PASSWORD_MAX_LIMIT).toBe(PASSWORD_LOOKUP_LIMITS.maxLimit)
     expect(PASSWORD_DEFAULT_LIMIT).toBe(PASSWORD_LOOKUP_LIMITS.defaultLimit)
+    expect(LINKED_MIN_EVIDENCE_PASSWORD).toBe(ASSOCIATE_LIMITS.minReusePasswordLength)
     expect(LINKED_MAX_PER_LIST).toBe(200)
   })
 })
@@ -67,10 +68,50 @@ describe('parseInputList', () => {
     ])
   })
 
-  test('a password after a colon is dropped and never kept', () => {
-    const { entries } = parseInputList(`alice@mail.test:${PW}\nalice_w:${PW}`)
-    expect(entries).toEqual([entry('alice@mail.test', 'email'), entry('alice_w')])
-    expect(JSON.stringify(entries)).not.toContain(PW)
+  test('a password after a colon stays with its login, for that login only', () => {
+    const { entries } = parseInputList(`alice@mail.test:${PW}\nalice_w:${PW}\nbob`)
+    expect(entries).toEqual([
+      { login: 'alice@mail.test', kind: 'email', password: PW },
+      { login: 'alice_w', kind: 'username', password: PW },
+      entry('bob'),
+    ])
+    expect(entries[2]).not.toHaveProperty('password')
+  })
+
+  test('the first colon splits: a password may hold colons, commas and spaces inside; a space after the colon or a colon with nothing after it is no password', () => {
+    expect(parseInputList('alice_w:pa:ss,w ord').entries).toEqual([{ login: 'alice_w', kind: 'username', password: 'pa:ss,w ord' }])
+    expect(parseInputList('alice_w: Spaced-Pw1').entries).toEqual([{ login: 'alice_w', kind: 'username', password: 'Spaced-Pw1' }])
+    expect(parseInputList('alice_w:\nbob:   ').entries).toEqual([entry('alice_w'), entry('bob')])
+  })
+
+  test('mailto:, <angle brackets> and quotes around the login still come off when a password follows; a phone keeps its cleaned digits', () => {
+    expect(parseInputList(`mailto:alice@mail.test:${PW}\n<bob@mail.test>:${PW}\n+1 (555) 010-0100:${PW}`).entries).toEqual([
+      { login: 'alice@mail.test', kind: 'email', password: PW },
+      { login: 'bob@mail.test', kind: 'email', password: PW },
+      { login: '+15550100100', kind: 'phone', password: PW },
+    ])
+  })
+
+  test('a repeated login keeps one entry, and a copy that has a password lends it to the first copy that has none', () => {
+    expect(parseInputList(`alice_w\nALICE_W:${PW}\nalice_w:Other-Pw-99`).entries).toEqual([{ login: 'alice_w', kind: 'username', password: PW }])
+  })
+
+  test('a password the server would refuse (too long, or with a control character) skips its line, counted like any odd line', () => {
+    const { entries, skipped } = parseInputList(`alice_w:${'x'.repeat(LINKED_MAX_LOGIN_LENGTH + 1)}\nbob:ta\tb\ncarol:${PW}`)
+    expect(entries.map(e => e.login)).toEqual(['carol'])
+    expect(skipped).toBe(2)
+  })
+
+  test('a line that is a URL with credentials in it is still only a site, never a login with a password', () => {
+    const { entries, skippedSites } = parseInputList(`https://corp.example/login:alice_w:${PW}`)
+    expect(entries).toEqual([])
+    expect(skippedSites).toHaveLength(1)
+  })
+
+  test('passwordCounts: how many logins came with a password and how many of those are too short to be evidence', () => {
+    const { entries } = parseInputList(`alice_w:${PW}\nbob:short\ncarol`)
+    expect(passwordCounts(entries)).toEqual({ given: 2, tooShort: 1 })
+    expect(passwordCounts([])).toEqual({ given: 0, tooShort: 0 })
   })
 
   test('phones are recognized and cleaned', () => {
@@ -178,6 +219,20 @@ describe('buildAssociateBody', () => {
       imported_after: '2026-11-01T00:00:00Z',
       imported_before: '2026-11-08T00:00:00Z',
     })
+  })
+
+  test("a login's own password goes with that login only and wins over the one of the Options field", () => {
+    const body = buildAssociateBody([{ login: 'alice_w', kind: 'username', password: PW }, entry('bob')], { ...base, want: 'auto', password: 'Options-Pw-11' })
+    expect(body.items).toEqual([
+      { login: 'alice_w', want: 'email', password: PW },
+      { login: 'bob', want: 'email', password: 'Options-Pw-11' },
+    ])
+    expect((buildAssociateBody([{ login: 'alice_w', kind: 'username', password: PW }, entry('bob')], { ...base, want: 'auto' }).items as unknown[])[1]).not.toHaveProperty('password')
+  })
+
+  test('every item it builds is one the server accepts, with or without its own password', () => {
+    const body2 = buildAssociateBody([{ login: 'alice_w', kind: 'username', password: PW }, entry('bob')], { ...base, want: 'auto' })
+    for (const item of body2.items as unknown[]) expect(parseAssociateItem(item).ok).toBe(true)
   })
 
   test('every item it builds is one the server accepts', () => {

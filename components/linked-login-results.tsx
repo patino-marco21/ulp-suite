@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Layers, XCircle } from "lucide-react"
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, KeyRound, Layers, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfidenceBadge } from "@/components/linked-confidence"
@@ -50,7 +50,14 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
           {shown.length > 0
             ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
             : <XCircle className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="flex-1 basis-0 min-w-0 font-mono text-xs truncate" title={r.login}>{r.login}</span>
+          <span className="flex flex-1 basis-0 min-w-0 items-center gap-1.5">
+            <span className="font-mono text-xs truncate" title={r.login}>{r.login}</span>
+            {row.withPassword && (
+              <span className="shrink-0 text-muted-foreground" title="Looked up with the password written after it">
+                <KeyRound className="h-3 w-3" />
+              </span>
+            )}
+          </span>
           {best ? (
             <span className="flex flex-[1.2] basis-0 min-w-0 items-center gap-2">
               <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" />

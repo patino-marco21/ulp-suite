@@ -130,4 +130,15 @@ describe('Linked Logins page', () => {
     expect(guide).toContain('A password')
     expect(panel).toContain('<LinkedGuide mode=')
   })
+
+  test('login:password lines: the password stays with its login, the row says it was used, the box says what was recognized, and the guide explains it', () => {
+    expect(panel).toContain('passwordCounts(entries)')
+    expect(panel).toContain('withPassword: sentPassword.has(')
+    expect(panel).toContain('entries[0].password ||')
+    expect(panel).toContain('askAccountPassword')
+    expect(loginResults).toContain('row.withPassword')
+    expect(guide).toContain('A login with its password')
+    expect(panel).toContain('login:password')
+  })
 })
+
