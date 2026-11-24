@@ -71,6 +71,16 @@ describe('Linked Logins page', () => {
     expect(passwordResults).toContain('onOverview')
   })
 
+  test('the overview card has the inferred group: linked identities and password reuse, labelled apart from the counts, with an export', () => {
+    expect(card).toContain('Inferred, check the evidence')
+    expect(card).toContain('"/api/lookup/associate"')
+    expect(card).toContain('"/api/lookup/password"')
+    expect(card).toContain('reusablePasswords(')
+    expect(card).toContain('overviewCsv(')
+    expect(card).toContain('onOpenLogin')
+    expect(panel).toContain('onOpenLogin={setOverviewLogin}')
+  })
+
   test('nothing entered goes into the address bar or into browser storage', () => {
     for (const source of sources) {
       expect(source).not.toContain('localStorage')

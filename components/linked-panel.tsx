@@ -436,7 +436,7 @@ export function LinkedPanel() {
         )}
       </div>
 
-      <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} />
+      <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} onOpenLogin={setOverviewLogin} />
     </div>
   )
 }
