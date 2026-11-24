@@ -11,6 +11,7 @@ import {
   type AssociateItem, type AssociateResult, type QueryRunner,
 } from '@/lib/login-association'
 import { importedRangeEchoIfSet, parseImportedRange } from '@/lib/imported-range'
+import { countLogin, countPassword } from '@/lib/login-counted'
 
 export interface AnswerReply {
   status: number
@@ -111,5 +112,71 @@ export async function answerPasswordLookup(body: unknown, run: QueryRunner = def
     // The message can quote the query, and the query carries the password: log nothing from it.
     console.error('lookup/password failed')
     return { status: 500, json: { success: false, error: 'Lookup failed' } }
+  }
+}
+
+/**
+ * The counted group of the overview (lib/login-counted.ts). Body: { login } or { password }, exactly one.
+ * Answer for a login: { success, kind: 'login', login, capped, rows, sites, passwords, first_at, last_at, top_sites, password_list };
+ * for a password: { success, kind: 'password', capped, rows, logins, sites, first_at, last_at, top_sites }. When `capped` the numbers are lower bounds.
+ */
+export async function answerCounted(body: unknown, run: QueryRunner = defaultRun): Promise<AnswerReply> {
+  const o: Record<string, unknown> = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
+  const hasLogin = o.login !== undefined && o.login !== null
+  const hasPassword = o.password !== undefined && o.password !== null
+  if (hasLogin === hasPassword) {
+    return { status: 400, json: { success: false, error: 'Send either "login" or "password"' } }
+  }
+
+  try {
+    if (hasLogin) {
+      const parsed = parseAssociateItem({ login: o.login })
+      if (!parsed.ok) return { status: 400, json: { success: false, error: parsed.error } }
+      const c = await countLogin(parsed.item.login, run)
+      return {
+        status: 200,
+        json: {
+          success: true,
+          kind: 'login',
+          login: c.login,
+          capped: c.capped,
+          rows: c.rows,
+          sites: c.sites,
+          passwords: c.passwords,
+          first_at: c.firstAt,
+          last_at: c.lastAt,
+          top_sites: c.topSites.map(s => ({
+            domain: s.domain, rows: s.rows, login_types: s.loginTypes, passwords: s.passwords, first_at: s.firstAt, last_at: s.lastAt,
+          })),
+          password_list: c.passwordList.map(p => ({ password: p.password, sites: p.sites, rows: p.rows, domains: p.domains })),
+        },
+      }
+    }
+
+    const parsed = parsePasswordLookup({ password: o.password })
+    if (!parsed.ok) return { status: 400, json: { success: false, error: parsed.error } }
+    const s = await countPassword(parsed.lookup.password, run)
+    return {
+      status: 200,
+      json: {
+        success: true,
+        kind: 'password',
+        capped: s.capped,
+        rows: s.rows,
+        logins: s.logins,
+        sites: s.sites,
+        first_at: s.firstAt,
+        last_at: s.lastAt,
+        top_sites: s.topSites,
+      },
+    }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (/TIMEOUT_EXCEEDED|timeout/i.test(msg)) {
+      return { status: 408, json: { success: false, timed_out: true, error: 'Query timed out: this one is too common to count in time' } }
+    }
+    // The message can quote the query, and the query carries the login or the password: log nothing from it.
+    console.error('lookup/counted failed')
+    return { status: 500, json: { success: false, error: 'Counting failed' } }
   }
 }
