@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, XCircle } from "lucide-react"
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, Layers, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { filterCandidates, type Confidence, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
@@ -16,10 +16,12 @@ interface LinkedLoginBlockProps {
   row: LinkedRow
   filter: ConfidenceFilter
   onCopy: (text: string, label: string) => void
+  /** Opens the overview card of this login (fetched on demand, so a list of 100 does not open 100). */
+  onOverview: (login: string) => void
 }
 
 /** One login of the run: its candidates with the confidence and the evidence, the notes the answer carries, or why the lookup failed. */
-export function LinkedLoginBlock({ row, filter, onCopy }: LinkedLoginBlockProps) {
+export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLoginBlockProps) {
   const [open, setOpen] = useState(false)
 
   if ("failed" in row) {
@@ -38,29 +40,34 @@ export function LinkedLoginBlock({ row, filter, onCopy }: LinkedLoginBlockProps)
 
   return (
     <div className="border rounded-lg overflow-hidden">
-      <button
-        type="button"
-        onClick={() => hasDetail && setOpen(o => !o)}
-        className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${hasDetail ? "hover:bg-muted/40 cursor-pointer" : "cursor-default"}`}
-      >
-        {shown.length > 0
-          ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
-          : <XCircle className="h-4 w-4 shrink-0 text-muted-foreground" />}
-        <span className="flex-1 font-mono text-xs truncate">{r.login}</span>
-        {r.too_common && <Badge variant="outline" className="text-[10px] shrink-0">too common</Badge>}
-        {r.anchored && <Badge variant="outline" className="text-[10px] shrink-0">anchored</Badge>}
-        {r.errors.length > 0 && (
-          <Badge variant="outline" className="text-[10px] shrink-0 text-amber-500 border-amber-500/40">
-            <AlertTriangle className="mr-1 h-2.5 w-2.5" />{r.errors.length} step{r.errors.length === 1 ? "" : "s"} failed
-          </Badge>
-        )}
-        {shown.length > 0
-          ? <Badge variant="secondary" className="text-xs shrink-0">{shown.length} linked</Badge>
-          : <span className="text-xs text-muted-foreground shrink-0">none found</span>}
-        {hasDetail && (open
-          ? <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          : <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />)}
-      </button>
+      <div className="flex items-center">
+        <button
+          type="button"
+          onClick={() => hasDetail && setOpen(o => !o)}
+          className={`flex-1 min-w-0 flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${hasDetail ? "hover:bg-muted/40 cursor-pointer" : "cursor-default"}`}
+        >
+          {shown.length > 0
+            ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
+            : <XCircle className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          <span className="flex-1 font-mono text-xs truncate">{r.login}</span>
+          {r.too_common && <Badge variant="outline" className="text-[10px] shrink-0">too common</Badge>}
+          {r.anchored && <Badge variant="outline" className="text-[10px] shrink-0">anchored</Badge>}
+          {r.errors.length > 0 && (
+            <Badge variant="outline" className="text-[10px] shrink-0 text-amber-500 border-amber-500/40">
+              <AlertTriangle className="mr-1 h-2.5 w-2.5" />{r.errors.length} step{r.errors.length === 1 ? "" : "s"} failed
+            </Badge>
+          )}
+          {shown.length > 0
+            ? <Badge variant="secondary" className="text-xs shrink-0">{shown.length} linked</Badge>
+            : <span className="text-xs text-muted-foreground shrink-0">none found</span>}
+          {hasDetail && (open
+            ? <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            : <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />)}
+        </button>
+        <Button type="button" size="sm" variant="ghost" className="h-7 mr-2 text-[11px] shrink-0" title="What the table holds for this login" onClick={() => onOverview(r.login)}>
+          <Layers className="mr-1 h-3 w-3" />Overview
+        </Button>
+      </div>
 
       {open && hasDetail && (
         <div className="border-t">
