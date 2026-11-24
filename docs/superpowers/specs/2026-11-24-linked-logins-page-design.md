@@ -1,7 +1,7 @@
 # Linked Logins page: the login association and password lookups in the app, grown into an overview of everything linked to one thing — Design
 
 Date: 2026-11-24
-Status: **stage 1 (the page as first built) is built and deployed to the real local app on 2026-11-24 (branch `feat/linked-logins-page`, not merged); the overview, decided the same day after a design review with the owner, is not built.** Build order at the end: slice 1 (counted group, one box, stage 1 fixes), slice 2 (inferred group in the card), slice 3 (hops, only if their measurement passes). The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
+Status: **stage 1 and slice 1 of the overview (the one box, Auto, Run the rest, the counted group) are built on branch `feat/linked-logins-page`; slice 1 is deployed to the real local app once Task 7 of its plan has run, and nothing is merged yet; slice 2 (the inferred group in the card) and slice 3 (hops) are not built.** Build order at the end: slice 1 (counted group, one box, stage 1 fixes), slice 2 (inferred group in the card), slice 3 (hops, only if their measurement passes). The repository is public: this file holds method and numbers only. Every login, site and password in it, in the tests and in the docs is made up (`alice.example`, `corp.example`).
 Related: `2026-10-18-login-association-design.md` (the method, the confidence rules and the measured speeds this page shows), `2026-10-26-site-counts-design.md` (the session-route-twin pattern this page copies), `2026-11-21-site-directory-design.md` (the endless-list page it sits beside).
 
 ## Why
