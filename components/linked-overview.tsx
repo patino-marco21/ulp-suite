@@ -10,8 +10,12 @@ import { Stat } from "@/components/linked-stat"
 import { AliasLine, ConfidenceBadge, ConfidenceLegend, LookupNotes, OverlapLine } from "@/components/linked-confidence"
 import { useAddedSites, useSiteMarks, type Load } from "@/components/linked-overview-hooks"
 import { MarkIcon } from "@/components/site-mark-cell"
+import { LinkedDetailView, type DetailContext } from "@/components/linked-detail"
+import { SiteChip, rowButton, stop } from "@/components/linked-click"
+import { SiteLink } from "@/components/site-link"
 import { useToast } from "@/hooks/use-toast"
 import { groupLogins } from "@/lib/identity-groups"
+import { detailKey, detailTitle, type DetailStep } from "@/lib/linked-detail"
 import {
   buildAssociateBody, classifyLogin, formatDay, loginKey, splitHints,
   type AssociateResultJson, type CountedLoginJson, type LinkedCandidate, type PasswordRowJson, type WantChoice,
@@ -44,6 +48,8 @@ interface LinkedOverviewProps {
   lookup?: OverviewLookup
   /** Inside a dialog the title and description are the dialog's own, so the screen reader finds them. */
   inDialog?: boolean
+  /** A view to open on top of the overview (a site or a password was pressed on the page): Back returns to the overview. */
+  initialDetail?: DetailStep
 }
 
 function Loading({ what }: { what: string }) {
@@ -89,16 +95,18 @@ function MarkTag({ host, marks }: { host: string; marks: Record<string, SiteMark
 
 const ADDED_SITES_SHOWN = 6
 
-function CandidateRow({ c, added, marks, onOpen, onCopy }: {
+function CandidateRow({ c, added, marks, onOpen, onSite, onCopy }: {
   c: LinkedCandidate
   /** The sites this login has that the searched login does not, once they are known. */
   added?: string[]
   marks: Record<string, SiteMark>
   onOpen: (login: string) => void
+  /** A site of this linked login was pressed: its rows there. */
+  onSite: (login: string, site: string) => void
   onCopy: (text: string) => void
 }) {
   return (
-    <div className="flex items-start gap-3 border-t px-3 py-2 first:border-t-0">
+    <div {...rowButton(() => onOpen(c.login), `Open the overview of ${c.login}`)} className="flex cursor-pointer items-start gap-3 border-t px-3 py-2 first:border-t-0 hover:bg-muted/30">
       <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="break-all font-mono text-xs">{c.login}</div>
@@ -109,18 +117,16 @@ function CandidateRow({ c, added, marks, onOpen, onCopy }: {
           <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
             <span className="text-muted-foreground">Also on {added.length} more site{added.length === 1 ? "" : "s"}:</span>
             {added.slice(0, ADDED_SITES_SHOWN).map(site => (
-              <span key={site} className="inline-flex items-center gap-0.5 rounded border px-1 font-mono text-[10px]" title={markTitle(marks[site] ?? null)}>
-                {marks[site]?.status && <MarkIcon status={marks[site].status} className="h-2.5 w-2.5" />}{site}
-              </span>
+              <SiteChip key={site} site={site} mark={marks[site]} onOpen={s => onSite(c.login, s)} />
             ))}
             {added.length > ADDED_SITES_SHOWN && <span className="text-muted-foreground">+{added.length - ADDED_SITES_SHOWN} more</span>}
           </div>
         )}
       </div>
-      <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={() => onOpen(c.login)}>
+      <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={e => { stop(e); onOpen(c.login) }}>
         <Layers className="mr-1 h-3 w-3" />Open
       </Button>
-      <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={() => onCopy(c.login)}>
+      <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={e => { stop(e); onCopy(c.login) }}>
         <Copy className="h-3 w-3" />
       </Button>
     </div>
@@ -133,7 +139,7 @@ function CandidateRow({ c, added, marks, onOpen, onCopy }: {
  * request, so the quick counts appear first and a slow association never holds the rest. Opening a login named inside (a candidate, a sharer of a
  * password) keeps a trail, so Back returns to where it came from.
  */
-export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOverviewProps) {
+export function LinkedOverview({ login, lookup, inDialog = false, initialDetail }: LinkedOverviewProps) {
   const { toast } = useToast()
   // `site` of a step: undefined follows the options of the run that opened the overview, '' means no site, a name links the login by that site.
   const [trail, setTrail] = useState<Array<{ login: string; want: WantChoice; site?: string }>>([{ login, want: lookup?.want ?? "auto" }])
@@ -141,7 +147,11 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
   const [linked, setLinked] = useState<Load<AssociateResultJson>>({ status: "loading" })
   const [reuse, setReuse] = useState<Load<ReuseGroup[]>>({ status: "loading" })
   const [showWeak, setShowWeak] = useState(false)
+  // Views opened on top of the overview by pressing a site, a password, a count or a row; the last one is shown, Back removes it.
+  const [detail, setDetail] = useState<DetailStep[]>(initialDetail ? [initialDetail] : [])
   const countedRef = useRef<HTMLDivElement>(null)
+  const sitesRef = useRef<HTMLElement>(null)
+  const passwordsRef = useRef<HTMLElement>(null)
   const linkedRef = useRef<HTMLDivElement>(null)
   const reuseRef = useRef<HTMLDivElement>(null)
 
@@ -237,7 +247,13 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
   }
 
   function open(next: string) {
+    setDetail([])
     setTrail(t => [...t, { login: next, want: "auto" }])
+  }
+
+  /** Show a view of stored data on top of what is shown. */
+  function push(step: DetailStep) {
+    setDetail(d => [...d, step])
   }
 
   function setWant(next: WantChoice) {
@@ -246,10 +262,11 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
 
   /** Link the login by the password it has on one site (the way to a high link); '' drops the site again. */
   function narrowTo(site: string) {
+    setDetail([])
     setTrail(t => t.map((step, i) => (i === t.length - 1 ? { ...step, site } : step)))
   }
 
-  function jump(ref: RefObject<HTMLDivElement | null>) {
+  function jump(ref: RefObject<HTMLElement | null>) {
     ref.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
 
@@ -273,6 +290,21 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
   const headline = overviewHeadline(data, linked.status === "ready" ? linked.data : null, reuse.status === "ready" ? reuse.data : null, addedTotal)
   const marks = useSiteMarks(Array.from(new Set([...(data?.top_sites.map(s => s.domain) ?? []), ...Object.values(added).flat()].filter(Boolean))))
   const windowSet = Boolean(opts && (opts.after || opts.before))
+  const top = detail[detail.length - 1]
+  const canBack = detail.length > 0 || !atFirst
+  const backTo = detail.length > 1 ? detailTitle(detail[detail.length - 2]) : detail.length === 1 ? `the overview of ${current.login}` : !atFirst ? trail[trail.length - 2].login : ""
+  function back() {
+    if (detail.length > 0) setDetail(d => d.slice(0, -1))
+    else setTrail(t => t.slice(0, -1))
+  }
+  const ctx: DetailContext = {
+    onStep: push,
+    onOpenLogin: open,
+    // Linking by a site is for the login the overview is about, not for a linked login whose rows are being looked at.
+    onNarrow: top && top.login === current.login ? narrowTo : undefined,
+    onCopy: copy,
+    candidates: linked.status === "ready" ? linked.data.candidates : [],
+  }
   const Title = inDialog ? DialogTitle : "h2"
   const Description = inDialog ? DialogDescription : "p"
 
@@ -280,11 +312,11 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
     <div className="flex min-h-0 flex-1 flex-col">
       {/* ── Header: stays in view while the sections scroll ── */}
       <div className={`flex flex-col gap-3 border-b px-6 pb-3 ${inDialog ? "pt-6 pr-12" : "pt-4"}`}>
-        {!atFirst && (
+        {canBack && (
           <div>
-            <Button type="button" size="sm" variant="ghost" className="-ml-2 h-7 max-w-full text-xs" onClick={() => setTrail(t => t.slice(0, -1))}>
+            <Button type="button" size="sm" variant="ghost" className="-ml-2 h-7 max-w-full text-xs" onClick={back}>
               <ArrowLeft className="mr-1 h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">Back to <span className="font-mono">{trail[trail.length - 2].login}</span></span>
+              <span className="truncate">Back to <span className={detail.length === 0 ? "font-mono" : ""}>{backTo}</span></span>
             </Button>
           </div>
         )}
@@ -297,9 +329,11 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
               </Button>
             </div>
             <Description className="mt-0.5 text-xs text-muted-foreground">
-              {windowSet
-                ? "Counts cover all time. The imported window applies to the linked logins only."
-                : "Everything the table holds and links to this login. Counts cover all time."}
+              {top
+                ? `The stored data behind what you pressed: ${detailTitle(top)}`
+                : windowSet
+                  ? "Counts cover all time. The imported window applies to the linked logins only."
+                  : "Everything the table holds and links to this login. Counts cover all time. Every site, password, count and row opens the data behind it."}
             </Description>
           </div>
           <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={downloadCsv} disabled={counted.status !== "ready" && linked.status !== "ready"}>
@@ -314,6 +348,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-6 py-5">
+        {top ? <LinkedDetailView key={detailKey(top)} step={top} ctx={ctx} /> : (
         <div className="flex flex-col gap-5">
           {/* ── Counted from the table ── */}
           <div ref={countedRef} className="scroll-mt-2">
@@ -335,14 +370,15 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                 </div>
               )}
 
-              <section className="flex flex-col gap-2">
+              <section ref={sitesRef} className="flex scroll-mt-2 flex-col gap-2">
                 <h3 className="text-sm font-semibold">Where it appears</h3>
+                <p className="text-[11px] text-muted-foreground">Press a site for its rows, its counts and its mark.</p>
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                  <Stat label="Rows" value={`${atLeast}${data.rows.toLocaleString()}`} />
-                  <Stat label="Sites" value={`${atLeast}${data.sites.toLocaleString()}`} />
-                  <Stat label="Passwords" value={`${atLeast}${data.passwords.toLocaleString()}`} />
-                  <Stat label="First imported" value={formatDay(data.first_at)} />
-                  <Stat label="Last imported" value={formatDay(data.last_at)} />
+                  <Stat label="Rows" value={`${atLeast}${data.rows.toLocaleString()}`} title="Every stored row of this login, newest first" onClick={data.rows > 0 ? () => push({ kind: "rows", login: current.login }) : undefined} />
+                  <Stat label="Sites" value={`${atLeast}${data.sites.toLocaleString()}`} title="Jump to the sites" onClick={data.sites > 0 ? () => jump(sitesRef) : undefined} />
+                  <Stat label="Passwords" value={`${atLeast}${data.passwords.toLocaleString()}`} title="Jump to the passwords" onClick={data.passwords > 0 ? () => jump(passwordsRef) : undefined} />
+                  <Stat label="First imported" value={formatDay(data.first_at)} title="The rows of this login, newest first" onClick={data.rows > 0 ? () => push({ kind: "rows", login: current.login }) : undefined} />
+                  <Stat label="Last imported" value={formatDay(data.last_at)} title="The rows of this login, newest first" onClick={data.rows > 0 ? () => push({ kind: "rows", login: current.login }) : undefined} />
                 </div>
                 {data.rows === 0 ? (
                   <p className="text-sm text-muted-foreground">The table holds nothing for this login.</p>
@@ -362,8 +398,8 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                       </thead>
                       <tbody>
                         {data.top_sites.map(s => (
-                          <tr key={s.domain} className="border-t">
-                            <td className="px-3 py-1.5 font-mono">{s.domain || "(no site)"}</td>
+                          <tr key={s.domain} {...(s.domain ? rowButton(() => push({ kind: "site", login: current.login, site: s.domain }), `Show the rows on ${s.domain}`) : {})} className={`border-t ${s.domain ? "cursor-pointer hover:bg-muted/30" : ""}`}>
+                            <td className="px-3 py-1.5 font-mono"><span className="inline-flex items-center gap-1">{s.domain || "(no site)"}{s.domain && <SiteLink host={s.domain} />}</span></td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{s.rows.toLocaleString()}</td>
                             <td className="px-3 py-1.5 text-muted-foreground">{s.login_types.join(", ") || "—"}</td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{s.passwords}</td>
@@ -373,7 +409,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                               {s.domain && (effectiveSite === s.domain
                                 ? <span className="text-[10px] text-muted-foreground">linked by this</span>
                                 : (
-                                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Look for linked logins through the password this login has on this site: the sharpest way to a high link" onClick={() => narrowTo(s.domain)}>
+                                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Look for linked logins through the password this login has on this site: the sharpest way to a high link" onClick={e => { stop(e); narrowTo(s.domain) }}>
                                     Link by this site
                                   </Button>
                                 ))}
@@ -390,8 +426,9 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
               </section>
 
               {data.password_list.length > 0 && (
-                <section className="flex flex-col gap-2">
+                <section ref={passwordsRef} className="flex scroll-mt-2 flex-col gap-2">
                   <h3 className="text-sm font-semibold">Passwords it uses</h3>
+                  <p className="text-[11px] text-muted-foreground">Press a password for who else uses it and where.</p>
                   <div className="overflow-x-auto rounded-lg border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/40">
@@ -405,13 +442,18 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                       </thead>
                       <tbody>
                         {data.password_list.map(p => (
-                          <tr key={p.password} className="border-t">
+                          <tr key={p.password} {...rowButton(() => push({ kind: "password", login: current.login, password: p.password }), "Show who else uses this password")} className="cursor-pointer border-t hover:bg-muted/30">
                             <td className="break-all px-3 py-1.5 font-mono">{p.password}</td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{p.sites}</td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{p.rows}</td>
-                            <td className="px-3 py-1.5 font-mono text-muted-foreground">{p.domains.join(", ")}{p.sites > p.domains.length ? ", …" : ""}</td>
                             <td className="px-3 py-1.5">
-                              <Button size="icon" variant="ghost" className="h-5 w-5" title="Copy password" onClick={() => copy(p.password)}>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {p.domains.map(d => <SiteChip key={d} site={d} mark={marks[d]} onOpen={site => push({ kind: "site", login: current.login, site })} />)}
+                                {p.sites > p.domains.length && <span className="text-[10px] text-muted-foreground">+{p.sites - p.domains.length} more</span>}
+                              </div>
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <Button size="icon" variant="ghost" className="h-5 w-5" title="Copy password" onClick={e => { stop(e); copy(p.password) }}>
                                 <Copy className="h-3 w-3" />
                               </Button>
                             </td>
@@ -473,7 +515,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                           )}
                           <div className="rounded-lg border">
                             {visible.map((c, i) => (
-                              <CandidateRow key={`${i}-${c.login}`} c={c} added={added[loginKey(c.login)]} marks={marks} onOpen={open} onCopy={copy} />
+                              <CandidateRow key={`${i}-${c.login}`} c={c} added={added[loginKey(c.login)]} marks={marks} onOpen={open} onSite={(login, site) => push({ kind: "site", login, site })} onCopy={copy} />
                             ))}
                           </div>
                           {hints.collapsed && (
@@ -508,7 +550,8 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
             {reuse.status === "ready" && reuse.data.map(g => (
               <div key={g.password} className="rounded-lg border">
                 <div className="border-b bg-muted/30 px-3 py-1.5 text-[11px]">
-                  Logins that also use <span className="font-mono">{g.password}</span>
+                  Logins that also use{" "}
+                  <button type="button" className="font-mono underline-offset-2 hover:underline" title="Who uses this password, and where" onClick={() => push({ kind: "password", login: current.login, password: g.password })}>{g.password}</button>
                 </div>
                 {g.tooMany ? (
                   <p className="px-3 py-2 text-[11px] text-muted-foreground">Shared by more than {REUSE_LIMITS.sharersShown} logins: too many to be evidence that they are one account.</p>
@@ -516,7 +559,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                   <p className="px-3 py-2 text-[11px] text-muted-foreground">No other login uses it.</p>
                 ) : (
                   groupLogins(g.sharers).map(({ lead: s, others }) => (
-                    <div key={s.login} className="flex items-center gap-3 border-t px-3 py-1.5 text-xs first:border-t-0">
+                    <div key={s.login} {...rowButton(() => open(s.login), `Open the overview of ${s.login}`)} className="flex cursor-pointer items-center gap-3 border-t px-3 py-1.5 text-xs first:border-t-0 hover:bg-muted/30">
                       <div className="min-w-0 flex-1">
                         <span className="break-all font-mono">{s.login}</span>
                         <AliasLine aliases={others.map(o => o.login)} onOpen={open} />
@@ -526,7 +569,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                         return level ? <ConfidenceBadge confidence={level} /> : null
                       })()}
                       <span className="shrink-0 text-muted-foreground">{s.loginType || "—"} · {s.sites} site{s.sites === 1 ? "" : "s"}</span>
-                      <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={() => open(s.login)}>
+                      <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={e => { stop(e); open(s.login) }}>
                         <Layers className="mr-1 h-3 w-3" />Open
                       </Button>
                     </div>
@@ -536,6 +579,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
             ))}
           </section>
         </div>
+        )}
       </div>
     </div>
   )

@@ -13,6 +13,7 @@
  *   - a changed form of a password (the same word set apart by a symbol, other digits and capitals), asked for with `variants`, finds a login the exact password
  *     does not, as a low candidate that does not name the password; without it nobody is looked for; a word that three people build passwords on finds nobody
  *     (the family query runs on a real ClickHouse with the text index, which cuts a word at symbols and keeps digits that touch it);
+ *   - the stored rows behind a login, a site and a password (what a click on the page opens), newest first, narrowed and limited on a real ClickHouse;
  *   - a request of 10 logins, so the probes of three logins run together (12 queries at once) against a real ClickHouse;
  *   - an ordinary login is counted as before.
  *
@@ -277,6 +278,27 @@ async function main(): Promise<number> {
     check('no answer names the password or its word', !/kestrelwind/i.test(JSON.stringify(fam.json)), '')
     const famCrowd = await associate({ login: CROWD_FAM, want: 'email', site: FAM_SITE, variants: true })
     check('a word three other people build passwords on finds nobody', (famCrowd.answer?.candidates.length ?? 1) === 0 && (famCrowd.answer?.errors.length ?? 1) === 0, JSON.stringify(famCrowd.answer?.candidates.map(c => c.login)))
+
+    console.log('4d. What a click opens: the stored rows behind a login, a site and a password')
+    const rowsOf = async (body: Record<string, unknown>) => {
+      const r = await asSession('POST', '/api/lookup/rows', body)
+      return { status: r.status, json: r.json, rows: (r.json?.rows ?? []) as Array<{ url: string; domain: string; login: string; login_type: string; password: string; source_file: string; imported_at: string }> }
+    }
+    const allBig = await rowsOf({ login: BIG })
+    check('every stored row of the 12-site login comes back, newest first, with the page, the password and the source', allBig.status === 200 && allBig.rows.length === 12 && allBig.rows.every(r => r.login === BIG && r.password === ALICE_PW && r.url.startsWith('https://') && r.source_file === `seed-${N}`) && allBig.rows.every((r, i, a) => i === 0 || a[i - 1].imported_at >= r.imported_at), JSON.stringify(allBig.rows.slice(0, 1)))
+    check('the answer does not echo a password of the request', !('password' in (allBig.json ?? {})), Object.keys(allBig.json ?? {}).join(','))
+    const onSite = await rowsOf({ login: BIG, site: ALICE_SITE })
+    check('narrowed to a site: only the rows there', onSite.status === 200 && onSite.rows.length === 1 && onSite.rows[0].domain === ALICE_SITE, JSON.stringify(onSite.rows.map(r => r.domain)))
+    const withPw = await rowsOf({ login: BIG, password: ALICE_PW })
+    const withOther = await rowsOf({ login: BIG, password: `${ALICE_PW}-nope` })
+    check('narrowed to a password: its rows, and none for a password it does not use', withPw.rows.length === 12 && withOther.status === 200 && withOther.rows.length === 0, `${withPw.rows.length}/${withOther.rows.length}`)
+    const some = await rowsOf({ login: BIG, limit: 5 })
+    check('a limit shows the newest few and says there are more', some.rows.length === 5 && some.json?.has_more === true && some.json?.partial === false, JSON.stringify([some.rows.length, some.json?.has_more, some.json?.partial]))
+    const phoneRows = await rowsOf({ login: `+${NUM}` })
+    check('a phone number is read in every form it is stored in: 5 rows', phoneRows.status === 200 && phoneRows.rows.length === 5, `rows ${phoneRows.rows.length}`)
+    const badRows = await asSession('POST', '/api/lookup/rows', { login: BIG, site: 'not a site' })
+    const noRows = await call('POST', '/api/lookup/rows', { login: BIG })
+    check('a wrong site is a 400 and no session is a 401', badRows.status === 400 && noRows.status === 401, `${badRows.status}/${noRows.status}`)
 
     console.log('5. Ten logins in one request: the probes of three logins run together on a real ClickHouse')
     const items = [ALICE, NUM, ...Array.from({ length: 8 }, (_, i) => `plain${i}_${N}`)].map(l => ({ login: l, want: 'email', ...(l === ALICE ? { site: ALICE_SITE } : {}) }))

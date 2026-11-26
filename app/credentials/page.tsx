@@ -681,7 +681,7 @@ function CredentialDetailSheet({
         </div>
       </SheetContent>
     </Sheet>
-    <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} />
+    <LinkedOverviewCard target={overviewLogin === null ? null : { login: overviewLogin }} onClose={() => setOverviewLogin(null)} />
     </>
   )
 }

@@ -5,6 +5,8 @@ import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { AliasLine, ConfidenceBadge, LookupNotes, OverlapLine } from "@/components/linked-confidence"
+import { SiteChip, rowButton, stop } from "@/components/linked-click"
+import type { OverviewTarget } from "@/components/linked-overview-card"
 import { filterCandidates, splitHints, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
 
 interface LinkedLoginBlockProps {
@@ -13,13 +15,15 @@ interface LinkedLoginBlockProps {
   onCopy: (text: string, label: string) => void
   /** Opens the overview card of this login (fetched on demand, so a list of 100 does not open 100). */
   onOverview: (login: string) => void
+  /** Open the overview of a login with a view of its stored data (a site pressed) on top. */
+  onDetail: (target: OverviewTarget) => void
 }
 
 /**
  * One login of the run, on one line: the login, the best login linked to it with how sure that is, and how many more there are. The line opens into the
  * candidates with their evidence; Overview opens everything the table holds on the login.
  */
-export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLoginBlockProps) {
+export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: LinkedLoginBlockProps) {
   const [open, setOpen] = useState(false)
   const [showWeak, setShowWeak] = useState(false)
 
@@ -92,9 +96,12 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
       {open && hasDetail && (
         <div className="border-t">
           {r.login_sites.length > 0 && (
-            <div className="px-4 py-1.5 text-[11px] text-muted-foreground bg-muted/20 border-b">
-              Known from {r.login_sites.join(", ")}
-              {r.anchored ? ". Narrowed by the site or password given, so the matches are tighter." : ""}
+            <div className="flex flex-wrap items-center gap-1 px-4 py-1.5 text-[11px] text-muted-foreground bg-muted/20 border-b">
+              <span>Known from</span>
+              {r.login_sites.map(site => (
+                <SiteChip key={site} site={site} onOpen={s => onDetail({ login: r.login, detail: { kind: "site", login: r.login, site: s } })} />
+              ))}
+              <span>{r.anchored ? ". Narrowed by the site or password given, so the matches are tighter." : ""}</span>
             </div>
           )}
           {((r.held_low ?? 0) > 0 || (r.common_passwords ?? 0) > 0 || r.rare_handle) && (
@@ -103,7 +110,7 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
             </div>
           )}
           {listed.map((c, i) => (
-            <div key={`${i}-${c.login}`} className="flex items-start gap-3 px-4 py-2 border-t first:border-t-0 hover:bg-muted/20">
+            <div key={`${i}-${c.login}`} {...rowButton(() => onOverview(c.login), `Open the overview of ${c.login}`)} className="flex cursor-pointer items-start gap-3 px-4 py-2 border-t first:border-t-0 hover:bg-muted/30">
               <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs break-all">{c.login}</div>
@@ -111,10 +118,10 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
                 <div className="text-[11px] text-muted-foreground mt-0.5">{c.evidence}</div>
                 <AliasLine aliases={c.aliases} onOpen={onOverview} />
               </div>
-              <Button size="sm" variant="ghost" className="h-6 text-[11px] shrink-0" title="Open the overview of this login" onClick={() => onOverview(c.login)}>
+              <Button size="sm" variant="ghost" className="h-6 text-[11px] shrink-0" title="Open the overview of this login" onClick={e => { stop(e); onOverview(c.login) }}>
                 <Layers className="mr-1 h-3 w-3" />Open
               </Button>
-              <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={() => onCopy(c.login, "Login")}>
+              <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={e => { stop(e); onCopy(c.login, "Login") }}>
                 <Copy className="h-3 w-3" />
               </Button>
             </div>

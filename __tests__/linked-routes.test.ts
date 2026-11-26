@@ -16,6 +16,7 @@ import { validateRequest } from '@/lib/auth'
 import { POST as associate } from '@/app/api/lookup/associate/route'
 import { POST as password } from '@/app/api/lookup/password/route'
 import { POST as counted } from '@/app/api/lookup/counted/route'
+import { POST as rows } from '@/app/api/lookup/rows/route'
 
 const PW = 'Sup3rSecretPw'
 const post = (handler: (r: NextRequest) => Promise<Response>, url: string, body: unknown) =>
@@ -23,6 +24,7 @@ const post = (handler: (r: NextRequest) => Promise<Response>, url: string, body:
 const callAssociate = (body: unknown) => post(associate, '/api/lookup/associate', body)
 const callPassword = (body: unknown) => post(password, '/api/lookup/password', body)
 const callCounted = (body: unknown) => post(counted, '/api/lookup/counted', body)
+const callRows = (body: unknown) => post(rows, '/api/lookup/rows', body)
 
 beforeEach(() => {
   ch.calls = 0
@@ -35,6 +37,7 @@ describe.each([
   ['associate', callAssociate, { login: 'alice_w' }],
   ['password', callPassword, { password: PW }],
   ['counted', callCounted, { login: 'alice_w' }],
+  ['rows', callRows, { login: 'alice_w' }],
 ])('POST /api/lookup/%s', (_name, call, validBody) => {
   test('a caller who is not signed in is refused with 401 and nothing is queried', async () => {
     vi.mocked(validateRequest).mockResolvedValueOnce(null)

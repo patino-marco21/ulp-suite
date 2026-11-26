@@ -73,7 +73,7 @@ export function AliasLine({ aliases, onOpen }: { aliases?: string[]; onOpen?: (l
       <span>Also seen as</span>
       {aliases.map(a => (
         onOpen
-          ? <button key={a} type="button" title="Open the overview of this login" className="break-all font-mono underline-offset-2 hover:text-foreground hover:underline" onClick={() => onOpen(a)}>{a}</button>
+          ? <button key={a} type="button" title="Open the overview of this login" className="break-all font-mono underline-offset-2 hover:text-foreground hover:underline" onClick={e => { e.stopPropagation(); onOpen(a) }}>{a}</button>
           : <span key={a} className="break-all font-mono">{a}</span>
       ))}
     </div>

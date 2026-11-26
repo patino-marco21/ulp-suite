@@ -13,7 +13,7 @@ import { ImportedWindowFilter, EMPTY_IMPORTED_WINDOW, type ImportedWindowValue }
 import { SegmentedToggle } from "@/components/segmented-toggle"
 import { LinkedLoginBlock } from "@/components/linked-login-results"
 import { LinkedPasswordResults, type PasswordViewState, type SummaryState } from "@/components/linked-password-results"
-import { LinkedOverviewCard } from "@/components/linked-overview-card"
+import { LinkedOverviewCard, type OverviewTarget } from "@/components/linked-overview-card"
 import { LinkedOverview, type OverviewLookup } from "@/components/linked-overview"
 import { LinkedGuide } from "@/components/linked-guide"
 import { ConfidenceLegend } from "@/components/linked-confidence"
@@ -78,7 +78,7 @@ export function LinkedPanel() {
   const [pwView, setPwView] = useState<PasswordViewState | null>(null)
   const [pwSummary, setPwSummary] = useState<SummaryState>({ status: "idle" })
   // the overview card of a login of a list
-  const [overviewLogin, setOverviewLogin] = useState<string | null>(null)
+  const [overview, setOverview] = useState<OverviewTarget | null>(null)
   // one login looked up on its own: its overview is shown in the page, with the options of that lookup
   const [single, setSingle] = useState<{ id: number; login: string; lookup: OverviewLookup } | null>(null)
   const singleId = useRef(0)
@@ -196,12 +196,18 @@ export function LinkedPanel() {
     }
   }
 
-  async function runPassword() {
-    if (!canRunPassword || !site.ok) return
+  /** A top site of a password's summary was pressed: the same password, looked up on that site only. */
+  async function narrowPassword(domain: string) {
+    setSiteInput(domain)
+    await runPassword(domain)
+  }
+
+  async function runPassword(narrowTo?: string) {
+    if (!(narrowTo !== undefined ? isPassword && password !== "" && passwordOneLine && !pwLoading : canRunPassword) || !site.ok) return
     setPwLoading(true)
     setPwView(null)
     setPwSummary({ status: "loading" })
-    const domain = site.site
+    const domain = narrowTo ?? site.site
     // The counted summary runs beside the lookup, so the quick one is not held up by the slow one.
     void (async () => {
       try {
@@ -390,7 +396,7 @@ export function LinkedPanel() {
 
         {isPassword ? (
           <div className="flex flex-col gap-1.5">
-            <Button className="w-full" onClick={runPassword} disabled={!canRunPassword}>
+            <Button className="w-full" onClick={() => void runPassword()} disabled={!canRunPassword}>
               {pwLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Looking up…</> : <><Search className="mr-2 h-4 w-4" />Find logins</>}
             </Button>
             <p className="text-center text-[10px] text-muted-foreground">or press Enter in the box</p>
@@ -501,7 +507,7 @@ export function LinkedPanel() {
                 <Loader2 className="h-5 w-5 animate-spin" />Looking for the logins that use it…
               </div>
             )}
-            {pwView && <LinkedPasswordResults view={pwView} summary={pwSummary} onOverview={setOverviewLogin} onFindLinked={findLinked} />}
+            {pwView && <LinkedPasswordResults view={pwView} summary={pwSummary} onOverview={login => setOverview({ login })} onDetail={setOverview} onNarrowSite={site => void narrowPassword(site)} onFindLinked={findLinked} />}
           </div>
         ) : single ? (
           <LinkedOverview key={single.id} login={single.login} lookup={single.lookup} />
@@ -561,7 +567,7 @@ export function LinkedPanel() {
                 )}
                 <div className="flex flex-col gap-2">
                   {visibleRows.map(row => (
-                    <LinkedLoginBlock key={`${rows.indexOf(row)}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={setOverviewLogin} />
+                    <LinkedLoginBlock key={`${rows.indexOf(row)}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={login => setOverview({ login })} onDetail={setOverview} />
                   ))}
                 </div>
               </div>
@@ -570,7 +576,7 @@ export function LinkedPanel() {
         )}
       </div>
 
-      <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} />
+      <LinkedOverviewCard target={overview} onClose={() => setOverview(null)} />
     </div>
   )
 }
