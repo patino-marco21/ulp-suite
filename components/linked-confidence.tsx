@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge"
-import type { Confidence } from "@/lib/linked-input"
+import type { Confidence, LinkedOverlap } from "@/lib/linked-input"
 
 export const CONFIDENCE_CLASS: Record<Confidence, string> = {
   high: "bg-green-500/10 text-green-500 border-green-500/30",
@@ -7,11 +7,11 @@ export const CONFIDENCE_CLASS: Record<Confidence, string> = {
   low: "bg-muted text-muted-foreground border-border",
 }
 
-/** What each level means in the words of the evidence (lib/login-association.ts, confidenceOf): the password shared by few logins is the strong signal. */
+/** What each level means in the words of the evidence (lib/login-association.ts, confidenceOf): the sites it uses a password of the login on, against how many people use that password. */
 export const CONFIDENCE_MEANING: Record<Confidence, string> = {
-  high: "a password almost nobody else uses ties them together",
-  medium: "they share a password that only a few logins use, or a shared password and a matching handle",
-  low: "a weak hint, often only the same handle, which may be another person",
+  high: "it uses a password of the login on ten or more sites, or two of its passwords, and few people use that password or it is on twice as many sites as people",
+  medium: "it uses a password of the login on three or more sites, as many sites as people who use it, or a password almost nobody else uses",
+  low: "a weak hint: a few sites on a password that many people use, or only the same name",
 }
 
 export function ConfidenceBadge({ confidence, className = "" }: { confidence: Confidence; className?: string }) {
@@ -22,16 +22,31 @@ export function ConfidenceBadge({ confidence, className = "" }: { confidence: Co
   )
 }
 
-/** Shown beside a link that its handle corroborates: the letters the two logins have in common (lib/login-association.ts, sharedLetters). */
-export function HandleMatch({ letters }: { letters?: string }) {
-  if (!letters) return null
+/** What the candidate has in common with the login, in numbers: the sites it uses a password of the login on and how many logins (and different people) use that password. */
+export function OverlapLine({ overlap }: { overlap?: LinkedOverlap }) {
+  if (!overlap || overlap.passwords === 0) return null
+  const s = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
   return (
-    <span
-      title={`The handle shares "${letters}" with the login: a second sign that the two belong together`}
-      className="mt-0.5 shrink-0 rounded border border-green-500/30 px-1 text-[10px] text-green-500"
-    >
-      handle matches
-    </span>
+    <div className="mt-0.5 text-[11px] text-foreground/80" title="The sites it uses a password of the login on, and how many logins use that password (the same name at other providers counted once as different people)">
+      Uses {overlap.passwords === 1 ? "a password" : `${overlap.passwords} passwords`} of the login on {s(overlap.sites, "site")}
+      {overlap.sharers < 99 ? ` · ${s(overlap.sharers, "login")} use${overlap.sharers === 1 ? "s" : ""} it` : ""}
+      {overlap.people < 99 && overlap.people < overlap.sharers ? `, ${s(overlap.people, "different person").replace("persons", "people")}` : ""}
+    </div>
+  )
+}
+
+/** The same person written another way (another provider, a separator, a number at the end), beside the entry instead of listed apart. */
+export function AliasLine({ aliases, onOpen }: { aliases?: string[]; onOpen?: (login: string) => void }) {
+  if (!aliases || aliases.length === 0) return null
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+      <span>Also seen as</span>
+      {aliases.map(a => (
+        onOpen
+          ? <button key={a} type="button" title="Open the overview of this login" className="break-all font-mono underline-offset-2 hover:text-foreground hover:underline" onClick={() => onOpen(a)}>{a}</button>
+          : <span key={a} className="break-all font-mono">{a}</span>
+      ))}
+    </div>
   )
 }
 

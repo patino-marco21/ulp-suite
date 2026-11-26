@@ -44,7 +44,7 @@ describe.skipIf(!LIVE)('login association on the live table', () => {
     )) as Array<{ domain: string; password: string; users: string[]; mails: string[] }>
     expect(groups.length, 'the probe slice should hold such groups').toBeGreaterThan(0)
 
-    const stats = { groups: groups.length, passwordChecked: 0, passwordPartial: 0, assocFound: 0, assocHigh: 0, reverseFound: 0, errors: 0, maxMs: 0 }
+    const stats = { groups: groups.length, passwordChecked: 0, passwordPartial: 0, assocFound: 0, assocMediumPlus: 0, reverseFound: 0, errors: 0, maxMs: 0 }
     for (const g of groups) {
       const user = g.users[0].toLowerCase()
       const mail = g.mails[0].toLowerCase()
@@ -67,7 +67,7 @@ describe.skipIf(!LIVE)('login association on the live table', () => {
       const hit = a.candidates.find(c => c.login === mail)
       if (hit) {
         stats.assocFound++
-        if (hit.confidence === 'high') stats.assocHigh++
+        if (hit.confidence !== 'low') stats.assocMediumPlus++
       }
 
       const rev = await associateLogin({ login: g.mails[0], want: 'username', site: g.domain }, run)
@@ -81,7 +81,8 @@ describe.skipIf(!LIVE)('login association on the live table', () => {
     // two logins sharing a rare password on one site are exactly what the strongest signal is for
     expect(stats.assocFound).toBeGreaterThanOrEqual(Math.floor(stats.groups * 0.9))
     expect(stats.reverseFound).toBeGreaterThanOrEqual(Math.floor(stats.groups * 0.9))
-    expect(stats.assocHigh).toBeGreaterThanOrEqual(Math.floor(stats.groups * 0.7))
+    // one site and one login in common is thin evidence: medium (a rare password), never high; the evidence is what the level is made of
+    expect(stats.assocMediumPlus).toBeGreaterThanOrEqual(Math.floor(stats.groups * 0.7))
   }, 300_000)
 
   test('the two routes answer the same probes end to end (the real handlers, the real ClickHouse)', async () => {

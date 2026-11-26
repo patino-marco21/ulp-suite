@@ -605,8 +605,8 @@ export default function DocsPage() {
                 </div>
                 <CardDescription className="text-muted-foreground mt-2">
                   Which other logins belong to the same account as a login: an e-mail address for a username, or the reverse. A ULP line never pairs the two, so the link is inferred
-                  from the account&apos;s own password (on the site the login is known from, and anywhere else); the handle alone is weak evidence. Every candidate has a confidence
-                  (high, medium or low) and the evidence behind it. These are heuristics, not proof. The Linked Logins page (<code>/linked</code>) runs this lookup and the password lookup in the app, with no key.
+                  from the account&apos;s own password (on the site the login is known from, and anywhere else); a handle or a likeness of names counts for nothing. Every candidate has a confidence
+                  (high, medium or low) and the evidence behind it: the sites it uses a password of the login on, against how many different people use that password (<code>overlap</code>). These are heuristics, not proof. The Linked Logins page (<code>/linked</code>) runs this lookup and the password lookup in the app, with no key.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -651,8 +651,10 @@ export default function DocsPage() {
       "candidates": [
         {
           "login": "someone@mail.example",
-          "confidence": "high",
-          "evidence": "same password as the username on example.com (2 logins share it)"
+          "confidence": "medium",
+          "evidence": "same password as the username on example.com (2 logins share it)",
+          "overlap": { "sites": 3, "passwords": 1, "sharers": 2, "people": 1 },   // what it has in common with the login: the numbers the confidence is made of
+          "aliases": ["someone@other.example"]                        // the same person written another way, listed here instead of apart (only when there are any)
         }
       ],
       "errors": []             // steps that failed or were skipped, by kind, e.g. "reuse: timed out"
@@ -672,7 +674,7 @@ export default function DocsPage() {
                   </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <AlertCircle className="h-4 w-4 text-amber-500" />
-                    Low confidence is a weak hint, often the same handle only: it may be another person. A weak password link whose handle shares four letters with the login is raised to medium and carries corroboration
+                    Confidence comes from the evidence only, the sites a candidate uses a password of the login on against how many different people use that password: high is 10 or more sites (or two of the login&apos;s passwords) with a password two people or fewer use, or on twice as many sites as people use it; medium is 3 or more sites with as many sites as people, or a password two people or fewer use; low is a weak hint (a few sites on a password that many people use, or only the same handle, which never raises a level and may be another person)
                   </div>
                 </div>
               </CardContent>

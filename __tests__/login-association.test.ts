@@ -5,13 +5,13 @@ import {
   associateLogin,
   buildPasswordLookupSql,
   confidenceOf,
+  overlapOf,
   loginForms,
   loginMatch,
   lookupPassword,
   newCandidateState,
   parseAssociateItem,
   parsePasswordLookup,
-  sharedLetters,
   tokenClause,
   type AssociateItem,
   type CandidateState,
@@ -90,42 +90,70 @@ describe('tokenClause', () => {
 function state(over: Partial<CandidateState> = {}): CandidateState {
   return { ...newCandidateState(), ...over }
 }
-const ctx = (over: Partial<{ distinctive: boolean; nHandle: number; anchored: boolean }> = {}) => ({ distinctive: true, nHandle: 5, anchored: true, ...over })
+const ctx = (over: Partial<{ distinctive: boolean; anchored: boolean }> = {}) => ({ distinctive: true, anchored: true, ...over })
 
-describe('confidenceOf (the rules the 2026-10-16 run was validated with)', () => {
-  test('the same password as the login on the SAME site, shared by at most 2 logins, is high', () => {
-    expect(confidenceOf(state({ pwSite: new Map([['a.test', 2]]) }), ctx())).toBe('high')
+describe('overlapOf: what a candidate has in common with the login', () => {
+  test('a candidate with no password link has no overlap, and its sharers count as unknown', () => {
+    expect(overlapOf(state({ observed: true, handleRows: 4 }))).toEqual({ sites: 0, passwords: 0, sharers: 99, people: 99 })
   })
-  test('shared by 3 or 4 logins on that site it is medium, by 5 or more it is low', () => {
-    expect(confidenceOf(state({ pwSite: new Map([['a.test', 3]]) }), ctx({ distinctive: false }))).toBe('medium')
-    expect(confidenceOf(state({ pwSite: new Map([['a.test', 4]]) }), ctx({ distinctive: false }))).toBe('medium')
-    expect(confidenceOf(state({ pwSite: new Map([['a.test', 5]]) }), ctx({ distinctive: false }))).toBe('low')
+
+  test('the sites a shared password is used on, how many of the login\'s passwords it uses, and the fewest logins and different people that share one', () => {
+    expect(overlapOf(state({ pwGlobal: 44, pwGlobalSites: 105, pwPeople: 6, passwords: new Set(['p1']) }))).toEqual({ sites: 105, passwords: 1, sharers: 44, people: 6 })
+    expect(overlapOf(state({ pwSite: new Map([['a.test', 2]]), pwPeople: 2, passwords: new Set(['p1', 'p2']) }))).toEqual({ sites: 1, passwords: 2, sharers: 2, people: 2 })
   })
-  test('the account password on ANY site counts only when the account is pinned to a site (anchored)', () => {
-    expect(confidenceOf(state({ pwGlobal: 2 }), ctx({ anchored: true }))).toBe('high')
-    expect(confidenceOf(state({ pwGlobal: 2 }), ctx({ anchored: false, distinctive: false }))).toBe('low')
-    expect(confidenceOf(state({ pwGlobal: 10 }), ctx({ anchored: true }))).toBe('medium')
-    expect(confidenceOf(state({ pwGlobal: 11 }), ctx({ anchored: true, distinctive: false }))).toBe('low')
+
+  test('the same site seen by two probes counts once; a handle address that uses an account password is a password link on its sites', () => {
+    expect(overlapOf(state({ pwSite: new Map([['a.test', 3]]), pwSiteOther: new Map([['a.test', 5], ['b.test', 5]]), passwords: new Set(['p1']) })).sites).toBe(2)
+    expect(overlapOf(state({ tiedSites: new Set(['a.test', 'b.test']) }))).toEqual({ sites: 2, passwords: 1, sharers: 99, people: 99 })
   })
-  test('an address built from the handle that also uses one of the account passwords is high', () => {
-    expect(confidenceOf(state({ observed: true, tiedSites: new Set(['a.test']) }), ctx({ distinctive: false }))).toBe('high')
+})
+
+describe('confidenceOf: the evidence and the overlap decide, a handle never does', () => {
+  // A password of the login, used by the candidate on `pwGlobalSites` sites, that `pwPeople` different people use.
+  const linked = (over: Partial<CandidateState> = {}) => state({ passwords: new Set(['p1']), pwGlobal: 44, pwPeople: 29, pwGlobalSites: 1, ...over })
+
+  test('no password in common is low, whatever the handle or a sign-in says', () => {
+    expect(confidenceOf(state(), ctx())).toBe('low')
+    expect(confidenceOf(state({ observed: true, handleRows: 9, handleSites: new Set(['a.test']), provider: new Set(['accounts.google.com']) }), ctx())).toBe('low')
   })
-  test('a distinctive handle (few sites): the handle address plus a mail-provider sign-in is high', () => {
-    expect(confidenceOf(state({ observed: true, provider: new Set(['accounts.google.com']) }), ctx({ distinctive: true }))).toBe('high')
+
+  test('sites weigh against the people who use the password: 3 or more sites and as many sites as people is medium, 10 or more and twice as many is high', () => {
+    const at = (sites: number, people: number) => confidenceOf(linked({ pwGlobalSites: sites, pwPeople: people }), ctx())
+    expect([at(2, 5), at(4, 5), at(5, 5), at(9, 5), at(10, 5), at(105, 5)]).toEqual(['low', 'low', 'medium', 'medium', 'high', 'high'])
+    expect([at(10, 29), at(29, 29), at(57, 29), at(58, 29), at(105, 29)]).toEqual(['low', 'medium', 'medium', 'high', 'high']) // 105 sites among 29 people
   })
-  test('a distinctive handle: the provider alone, a reused password on another site, or one of at most 3 handle addresses is medium', () => {
-    expect(confidenceOf(state({ provider: new Set(['accounts.google.com']) }), ctx())).toBe('medium')
-    expect(confidenceOf(state({ pwSiteOther: new Map([['b.test', 2]]) }), ctx())).toBe('medium')
-    expect(confidenceOf(state({ observed: true }), ctx({ nHandle: 3 }))).toBe('medium')
+
+  test('a password that many people use proves little on a few sites, however many logins it is', () => {
+    expect(confidenceOf(linked({ pwGlobalSites: 9, pwPeople: 60 }), ctx())).toBe('low')
+    expect(confidenceOf(linked({ pwGlobalSites: 9, pwPeople: 60, pwGlobal: 90 }), ctx())).toBe('low')
   })
-  test('a handle seen on many sites (not distinctive) never rises above low without a password link', () => {
-    expect(confidenceOf(state({ observed: true, provider: new Set(['x']) }), ctx({ distinctive: false }))).toBe('low')
-    expect(confidenceOf(state({ observed: true }), ctx({ nHandle: 4 }))).toBe('low')
+
+  test('two different passwords of the login in common is high when few people use them, and weighs against the people like one password otherwise', () => {
+    expect(confidenceOf(linked({ passwords: new Set(['p1', 'p2']), pwPeople: 2 }), ctx())).toBe('high')
+    expect(confidenceOf(linked({ passwords: new Set(['p1', 'p2']), pwPeople: 29 }), ctx())).toBe('low')
+    expect(confidenceOf(linked({ passwords: new Set(['p1', 'p2']), pwPeople: 29, pwGlobalSites: 58 }), ctx())).toBe('high')
+  })
+
+  test('a password that two people or fewer use is medium on one site, and never high there: one site and one login is thin', () => {
+    expect(confidenceOf(linked({ pwGlobal: 1, pwPeople: 1 }), ctx())).toBe('medium')
+    expect(confidenceOf(linked({ pwGlobal: 2, pwPeople: 2 }), ctx())).toBe('medium')
+    expect(confidenceOf(linked({ pwGlobal: 3, pwPeople: 3 }), ctx())).toBe('low')
+    expect(confidenceOf(linked({ pwGlobal: 2, pwPeople: 2, pwGlobalSites: 10 }), ctx())).toBe('high')
+  })
+
+  test('a link whose sharers are not known (a handle address that only matches by name) is low', () => {
+    expect(confidenceOf(state({ tiedSites: new Set(['a.test', 'b.test', 'c.test']), passwords: new Set(['p1']) }), ctx())).toBe('low')
+  })
+
+  test('a handle on many sites that is not pinned to one (no site, no password given) is too likely to be several people: its links stay low', () => {
+    expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: false, distinctive: false }))).toBe('low')
+    expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: false, distinctive: true }))).toBe('high')
+    expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: true, distinctive: false }))).toBe('high')
   })
 })
 
 describe('associateLogin', () => {
-  test('anchored on a site: the e-mail that shares the account password there is high, with the evidence and the queries in order', async () => {
+  test('anchored on a site: the e-mail that shares the account password there is a candidate with its overlap, the evidence and the queries in order', async () => {
     const { run, calls } = runnerOf((tag, _sql, p) => {
       if (tag === 'own') return [{ domain: 'example-site.test', password: PW }, { domain: 'other.test', password: 'x' }]
       if (tag === 'anchor') return [{ password: PW }]
@@ -136,7 +164,7 @@ describe('associateLogin', () => {
     const r = await associateLogin(item({ site: 'example-site.test' }), run)
     expect(r.anchored).toBe(true)
     expect(r.loginSites).toEqual(['example-site.test', 'other.test'])
-    expect(r.candidates[0]).toMatchObject({ login: 'alice@mail.test', confidence: 'high' })
+    expect(r.candidates[0]).toMatchObject({ login: 'alice@mail.test', confidence: 'medium', overlap: { sites: 3, passwords: 1, sharers: 1 } })
     expect(r.candidates[0].evidence).toContain('same password as the username on example-site.test (2 logins share it)')
     expect(r.candidates.map(c => c.login)).not.toContain('alice2') // a username is not an e-mail
     expect(calls.map(c => c.tag)).toEqual(['own', 'anchor', 's1', 's1', 's2', 'handle']) // no address with the handle exists, so there is nothing to tie to a password
@@ -151,7 +179,7 @@ describe('associateLogin', () => {
     expect(calls.some(c => c.tag === 's1' && c.params.d === 'example-site.test' && c.params.p === 'PwFromTheList1')).toBe(true)
     expect(calls.some(c => c.tag === 's2' && c.params.p === 'PwFromTheList1')).toBe(true)
     expect(r.anchored).toBe(true)
-    expect(r.candidates[0]).toMatchObject({ login: 'bob@mail.test', confidence: 'high' })
+    expect(r.candidates[0]).toMatchObject({ login: 'bob@mail.test', confidence: 'medium', overlap: { sites: 1, passwords: 1, sharers: 1 } })
   })
 
   test('a password shorter than 8 characters is never probed across sites', async () => {
@@ -188,7 +216,7 @@ describe('associateLogin', () => {
     expect(r.tooCommon).toBe(true)
   })
 
-  test('an address with the handle as its local part is a candidate; one that also uses an account password is high', async () => {
+  test('an address with the handle as its local part is a candidate; its password in common counts as a password link on one site, and its handle counts for nothing', async () => {
     const { run } = runnerOf((tag) => {
       if (tag === 'own') return [{ domain: 'example-site.test', password: PW }]
       if (tag === 'handle') return [{ e: 'alice_w@mail.test', domain: 'mail.test', rows: '2' }]
@@ -196,14 +224,14 @@ describe('associateLogin', () => {
       return []
     })
     const r = await associateLogin(item({ site: 'example-site.test' }), run)
-    expect(r.candidates[0]).toMatchObject({ login: 'alice_w@mail.test', confidence: 'high' })
+    expect(r.candidates[0]).toMatchObject({ login: 'alice_w@mail.test', confidence: 'low', overlap: { sites: 1, passwords: 1, sharers: 99 } })
     expect(r.candidates[0].evidence).toContain('uses the handle and one of the account')
   })
 
-  test('a sign-in page of a mail provider implies the address at that provider, even though no row shows it', async () => {
+  test('a sign-in page of a mail provider implies the address at that provider, even though no row shows it: a lead, so low', async () => {
     const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'accounts.google.com', password: 'pw' }] : []))
     const r = await associateLogin(item({ login: 'carol_d' }), run)
-    expect(r.candidates[0]).toMatchObject({ login: 'carol_d@gmail.com', confidence: 'medium' })
+    expect(r.candidates[0]).toMatchObject({ login: 'carol_d@gmail.com', confidence: 'low', overlap: { sites: 0, passwords: 0, sharers: 99 } })
     expect(r.candidates[0].evidence).toContain('(address not seen in table)')
   })
 
@@ -559,104 +587,6 @@ describe('associateLogin: the independent S1 and S2 probes run together', () => 
   })
 })
 
-describe('sharedLetters: four letters in a row that two handles have in common', () => {
-  test.each([
-    ['alice_w', 'alice.w@mail.test', 'alice'],
-    ['ALICE', 'alice1@mail.test', 'alice'],
-    ['johnsmith', 'john.smith@mail.test', 'smith'], // the longest run wins
-    ['alice@one.test', 'alice@two.test', 'alice'],
-    ['bob@alice.test', 'carol@alice.test', ''], // only the part before the @ is a handle
-    ['alice_w', 'bob@mail.test', ''],
-    ['ab12cd', 'ab12cd', ''], // digits split a handle into words: neither word has four letters
-    ['+15550100', '15550100', ''],
-  ])('%s and %s share %j', (a, b, expected) => {
-    expect(sharedLetters(a, b)).toBe(expected)
-  })
-})
-
-describe('associateLogin: a handle that shares letters corroborates a password link (it never refutes one)', () => {
-  const SHARED = 'Sup3rSecretPw'
-  const crowd = (...first: string[]) => [...first, 'x1@mail.test', 'x2@mail.test', 'x3@mail.test', 'x4@mail.test'].slice(0, 5).map(e => ({ e, login_type: 'email' }))
-  function lowLink(password: string, others: Array<{ e: string; login_type: string }>) {
-    // The login is on one site, unanchored; five logins share its password there: the link is low until something else speaks.
-    return runnerOf((tag) => {
-      if (tag === 'own') return [{ domain: 'example-site.test', password }]
-      if (tag === 's1') return others
-      return []
-    })
-  }
-
-  test('a low link whose handle shares letters with the login becomes medium, and the evidence says why', async () => {
-    const { run } = lowLink(SHARED, crowd('alice.w@mail.test'))
-    const r = await associateLogin(item(), run)
-    const c = r.candidates.find(x => x.login === 'alice.w@mail.test')!
-    expect(c.confidence).toBe('medium')
-    expect(c.corroboration).toBe('alice')
-    expect(c.evidence).toContain("same password as the username's row on example-site.test (5 logins share it)")
-    expect(c.evidence).toContain('the handle shares "alice" with the login')
-    expect(c.evidence).toContain('raised from low to medium')
-    expect(r.candidates.filter(x => x.confidence === 'low').every(x => x.corroboration === undefined)).toBe(true)
-  })
-
-  test('the others that share the password stay low: no letters in common is not evidence against, it is no evidence', async () => {
-    const { run } = lowLink(SHARED, crowd('alice.w@mail.test'))
-    const r = await associateLogin(item(), run)
-    expect(r.candidates.filter(x => x.login.startsWith('x')).map(x => x.confidence)).toEqual(['low', 'low', 'low', 'low'])
-  })
-
-  test('a password built from the name does not corroborate: the letters are the password, not a second sign', async () => {
-    const { run } = lowLink('ALICE-Rocks-2024', crowd('alice.w@mail.test'))
-    const r = await associateLogin(item(), run)
-    const c = r.candidates.find(x => x.login === 'alice.w@mail.test')!
-    expect(c.confidence).toBe('low')
-    expect(c.corroboration).toBeUndefined()
-    expect(c.evidence).not.toContain('shares "')
-  })
-
-  test('a candidate that is already medium keeps its level and says it is corroborated; a high one is never changed', async () => {
-    const { run } = runnerOf((tag, _sql, p) => {
-      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
-      if (tag === 's1') return [{ e: 'alice.w@mail.test', login_type: 'email' }]
-      return []
-    })
-    const r = await associateLogin(item(), run)
-    expect(r.candidates[0]).toMatchObject({ login: 'alice.w@mail.test', confidence: 'medium', corroboration: 'alice' })
-    expect(r.candidates[0].evidence).toContain('the handle shares "alice" with the login')
-    expect(r.candidates[0].evidence).not.toContain('raised')
-
-    const anchored = runnerOf((tag) => {
-      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
-      if (tag === 's1') return [{ e: 'alice.w@mail.test', login_type: 'email' }]
-      return []
-    })
-    const h = await associateLogin(item({ site: 'example-site.test' }), anchored.run)
-    expect(h.candidates[0]).toMatchObject({ confidence: 'high', corroboration: 'alice' })
-  })
-
-  test('a handle-only link matches by construction, so it is never corroborated', async () => {
-    const { run } = runnerOf((tag) => {
-      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
-      if (tag === 'handle') return [{ e: 'alice_w@mail.test', domain: 'mail.test', rows: '2' }]
-      return []
-    })
-    const r = await associateLogin(item(), run)
-    expect(r.candidates[0].login).toBe('alice_w@mail.test')
-    expect(r.candidates[0].corroboration).toBeUndefined()
-    expect(r.candidates[0].evidence).not.toContain('shares "')
-  })
-
-  test('within a level a corroborated candidate ranks first', async () => {
-    const { run } = runnerOf((tag, _sql, p) => {
-      if (tag === 'own') return [{ domain: 'one.test', password: SHARED }, { domain: 'two.test', password: SHARED + '2' }]
-      if (tag === 's1' && p.d === 'one.test') return [{ e: 'zed@mail.test', login_type: 'email' }] // one other login: medium by itself
-      if (tag === 's1' && p.d === 'two.test') return crowd('alice.w@mail.test') // five: low, raised by the handle
-      return []
-    })
-    const r = await associateLogin(item(), run)
-    expect(r.candidates.slice(0, 2).map(c => [c.login, c.confidence])).toEqual([['alice.w@mail.test', 'medium'], ['zed@mail.test', 'medium']])
-  })
-})
-
 describe('loginForms and loginMatch: a phone number is stored as +digits, digits and 00digits', () => {
   test.each([
     ['+15550100777', ['+15550100777', '15550100777', '0015550100777']],
@@ -707,5 +637,55 @@ describe('associateLogin for a phone number: the number in every form, and no fo
       expect(c.sql).not.toContain('NOT IN')
       expect(c.params).not.toHaveProperty('n1')
     }
+  })
+})
+
+describe('associateLogin: the order is the evidence, and one person is one entry', () => {
+  const email = (e: string, sites: number) => ({ e, login_type: 'email', sites: String(sites) })
+  const anchoredRun = (rows: Array<Record<string, unknown>>, extra: (tag: string) => Row[] = () => []) => runnerOf((tag) => {
+    if (tag === 'own') return [{ domain: 'example-site.test', password: PW }]
+    if (tag === 's2') return rows
+    return extra(tag)
+  })
+
+  test('the login that uses the password on the most sites comes first, though many logins share it, and the alphabet decides nothing', async () => {
+    const { run } = anchoredRun([email('a-first@mail.test', 1), email('b-second@mail.test', 5), email('c-third@mail.test', 1), email('d-main@mail.test', 105), email('e-fifth@mail.test', 1)])
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates.map(c => [c.login, c.confidence])).toEqual([
+      ['d-main@mail.test', 'high'], ['b-second@mail.test', 'medium'], ['a-first@mail.test', 'low'], ['c-third@mail.test', 'low'], ['e-fifth@mail.test', 'low'],
+    ])
+    expect(r.candidates[0].evidence).toContain('on 105 site(s) (5 logins share it)')
+    expect(r.candidates[0].overlap).toEqual({ sites: 105, passwords: 1, sharers: 5, people: 5 })
+  })
+
+  test('the same name at another provider, with a separator or one letter off is listed once, with the others beside it', async () => {
+    const { run } = anchoredRun([
+      email('carla.ruiz@gmail.test', 105), email('carla.ruiz@cei.test', 1), email('carlaruiz@mail.test', 1), email('carlaruis@gmail.test', 1), email('someone.else@mail.test', 2),
+    ])
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidatesTotal).toBe(2)
+    expect(r.candidates.map(c => c.login)).toEqual(['carla.ruiz@gmail.test', 'someone.else@mail.test'])
+    expect(r.candidates[0].aliases).toEqual(['carla.ruiz@cei.test', 'carlaruis@gmail.test', 'carlaruiz@mail.test'])
+    expect(r.candidates[1].aliases).toBeUndefined()
+  })
+
+  test('the logins that share a password are counted as logins and as different people: the same name written four ways is one person, not four', async () => {
+    const { run } = anchoredRun([
+      email('carla.ruiz@gmail.test', 105), email('carla.ruiz@cei.test', 1), email('carlaruiz@mail.test', 1), email('carlaruis@gmail.test', 1), email('someone.else@mail.test', 2),
+    ])
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates[0].overlap).toMatchObject({ sites: 105, sharers: 5, people: 2 })
+    expect(r.candidates[0].evidence).toContain('(5 logins share it)')
+  })
+
+  test('a handle, however well it matches the login, adds nothing: a handle-only candidate is low and comes after every password link', async () => {
+    const { run } = anchoredRun(
+      [email('zzz-other@mail.test', 1), email('f1@mail.test', 1), email('f2@mail.test', 1), email('f3@mail.test', 1)],
+      (tag) => (tag === 'handle' ? [{ e: 'alice_w@mail.test', domain: 'mail.test', rows: '3' }] : []),
+    )
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates.map(c => c.login)).toEqual(['f1@mail.test', 'f2@mail.test', 'f3@mail.test', 'zzz-other@mail.test', 'alice_w@mail.test'])
+    expect(r.candidates.every(c => c.confidence === 'low')).toBe(true)
+    expect(JSON.stringify(r)).not.toMatch(/corroborat|handle matches|shares "/)
   })
 })

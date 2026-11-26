@@ -93,7 +93,7 @@ describe('POST /api/v1/lookup/associate', () => {
       anchored: true,
       login_sites: ['example-site.test'],
       candidates_total: 1,
-      candidates: [{ login: 'alice@mail.test', confidence: 'high' }],
+      candidates: [{ login: 'alice@mail.test', confidence: 'medium' }], // one site and one login is a medium link
     })
     expect(json.results[0].candidates[0].evidence).toContain('same password as the username on example-site.test')
   })

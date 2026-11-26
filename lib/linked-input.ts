@@ -31,12 +31,30 @@ export type WantChoice = 'auto' | WantedLogin
 /** How the box is read: as logins (kinds recognized), or as one password. */
 export type InputMode = 'auto' | 'password'
 
+/** What a candidate has in common with the login (lib/login-association.ts, overlapOf): the numbers its confidence is made of. */
+export interface LinkedOverlap {
+  /** Sites it uses a password of the login on. */
+  sites: number
+  /** How many of the login's passwords it uses. */
+  passwords: number
+  /** The fewest logins that share one of them, the candidate included (99 when not known). */
+  sharers: number
+  /** The same logins counted as different people, one person's look-alike addresses counted once (99 when not known). */
+  people: number
+}
+
 export interface LinkedCandidate {
   login: string
   confidence: Confidence
   evidence: string
-  /** The letters its handle shares with the login, when a password link is corroborated by them. */
-  corroboration?: string
+  overlap?: LinkedOverlap
+  /** The same person written another way, listed with this one. */
+  aliases?: string[]
+}
+
+/** The evidence as written in a file: with the other forms of the same login, when there are any. */
+export function evidenceWithAliases(c: LinkedCandidate): string {
+  return c.aliases && c.aliases.length > 0 ? `${c.evidence}; also seen as ${c.aliases.join(', ')}` : c.evidence
 }
 
 /** One answer of POST /api/lookup/associate (snake_case, as the route writes it). */
@@ -423,7 +441,7 @@ export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
     if (shown.length === 0) {
       lines.push([...head, csvCell(''), '', csvCell(''), error].join(','))
     } else {
-      for (const c of shown) lines.push([...head, csvCell(c.login), c.confidence, csvCell(c.evidence), error].join(','))
+      for (const c of shown) lines.push([...head, csvCell(c.login), c.confidence, csvCell(evidenceWithAliases(c)), error].join(','))
     }
   }
   return [CSV_HEADER, ...lines].join('\n')

@@ -9,7 +9,7 @@
 
 import { csvCell } from '@/lib/csv-safe'
 import {
-  formatDay, loginKey,
+  evidenceWithAliases, formatDay, loginKey,
   type AssociateResultJson, type Confidence, type CountedLoginJson, type CountedPasswordJson, type LinkedCandidate, type PasswordRowJson,
 } from '@/lib/linked-input'
 
@@ -97,7 +97,7 @@ export function overviewCsv(counted: CountedLoginJson | null, linked: AssociateR
     }
   }
   if (linked) {
-    for (const c of linked.candidates) lines.push(`inferred,linked,${csvCell(c.login)},${c.confidence},${csvCell(c.evidence)}`)
+    for (const c of linked.candidates) lines.push(`inferred,linked,${csvCell(c.login)},${c.confidence},${csvCell(evidenceWithAliases(c))}`)
   }
   if (reuse) {
     for (const g of reuse) {

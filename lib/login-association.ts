@@ -27,6 +27,7 @@
  * that covers everything therefore gives exactly the unwindowed answer (the live test pins it).
  */
 import pLimit from 'p-limit'
+import { countIdentities, groupLogins } from '@/lib/identity-groups'
 import { addressDiffers, addressEquals, addressIn, addressNotIn } from '@/lib/address-lookup'
 import { isConnectionError } from '@/lib/clickhouse-migration-safety'
 import { hasImportedRange, importedRangePlain, parseImportedRange, type ImportedRange } from '@/lib/imported-range'
@@ -77,8 +78,10 @@ export interface Candidate {
   login: string
   confidence: Confidence
   evidence: string
-  /** Only when the password link is corroborated: the letters the candidate's handle shares with the login (see `sharedLetters`). */
-  corroboration?: string
+  /** What the candidate has in common with the login: the numbers the confidence is made of. */
+  overlap: Overlap
+  /** Other logins that are the same person written another way (another provider, a separator, a number at the end), listed with this one instead of apart. */
+  aliases?: string[]
 }
 
 export interface AssociateResult {
@@ -99,42 +102,6 @@ type Row = Record<string, unknown>
 export type QueryRunner = (sql: string, params: Record<string, unknown>) => Promise<Row[]>
 
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase())
-
-/** The handle of a login: what comes before the `@` of an address, the whole login otherwise; ASCII-lowercased. */
-const handleOf = (login: string) => {
-  const l = asciiLower(login)
-  const at = l.indexOf('@')
-  return at > 0 ? l.slice(0, at) : l
-}
-/** Words longer than this are cut before comparing: a handle word of that length is not a name, and the comparison costs the product of the lengths. */
-const MAX_WORD = 32
-
-/**
- * The longest run of four or more letters (a to z, case folded) found inside a letter word of both handles, or '' when there is none. A handle is the part
- * of a login before its `@`; every character that is not a letter ends a word, so digits and separators never join two words into one run. Two logins that
- * share such a run were very likely written by the same person (a real pair does it often, an unrelated pair about 0.2% of the time); not sharing one
- * says nothing, because a person's user name and e-mail often differ.
- */
-export function sharedLetters(a: string, b: string): string {
-  const wa = (handleOf(a).match(/[a-z]+/g) ?? []).map(w => w.slice(0, MAX_WORD))
-  const wb = (handleOf(b).match(/[a-z]+/g) ?? []).map(w => w.slice(0, MAX_WORD))
-  let best = ''
-  for (const x of wa) {
-    for (const y of wb) {
-      let prev = new Array<number>(y.length + 1).fill(0)
-      for (let i = 1; i <= x.length; i++) {
-        const cur = new Array<number>(y.length + 1).fill(0)
-        for (let j = 1; j <= y.length; j++) {
-          if (x[i - 1] !== y[j - 1]) continue
-          cur[j] = prev[j - 1] + 1
-          if (cur[j] > best.length) best = x.slice(i - cur[j], i)
-        }
-        prev = cur
-      }
-    }
-  }
-  return best.length >= 4 ? best : ''
-}
 const HOST = /^[a-z0-9._-]{1,253}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
@@ -256,6 +223,8 @@ export interface CandidateState {
   /** Logins sharing the account's password anywhere (the candidate included). */
   pwGlobal: number | null
   pwGlobalSites: number
+  /** The fewest different people (the same name written several ways counted once) among the logins that share a password that linked this candidate. Null when none did. */
+  pwPeople: number | null
   /** Sign-in hosts that imply this address. */
   provider: Set<string>
   /** The passwords whose sharing linked this candidate (S1, S2): a shared letter run that is part of one of them is not a second sign. */
@@ -265,19 +234,65 @@ export interface CandidateState {
 }
 
 export function newCandidateState(): CandidateState {
-  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, provider: new Set(), passwords: new Set() }
+  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, pwPeople: null, provider: new Set(), passwords: new Set() }
 }
+
+/** The different people among the logins of the rows of a probe (`e` is the login). */
+const peopleIn = (rows: Array<Record<string, unknown>>) => countIdentities(rows.map(r => str(r.e)))
 
 const minOf = (m: Map<string, number>) => (m.size === 0 ? 99 : Math.min(...m.values()))
 
-export function confidenceOf(c: CandidateState, ctx: { distinctive: boolean; nHandle: number; anchored: boolean }): Confidence {
-  const site = minOf(c.pwSite)
-  const other = minOf(c.pwSiteOther)
-  const glob = c.pwGlobal !== null && ctx.anchored ? c.pwGlobal : 99
-  if (site <= 2 || glob <= 2 || (c.observed && c.tiedSites.size > 0)) return 'high'
-  if (site <= 4 || glob <= 10) return 'medium'
-  if (ctx.distinctive && c.observed && c.provider.size > 0) return 'high'
-  if (ctx.distinctive && (other <= 2 || c.provider.size > 0 || (c.observed && ctx.nHandle <= 3))) return 'medium'
+/** What a candidate has in common with the login. Only a password gives any; a handle, a sign-in or a spelling is a lead and adds nothing. */
+export interface Overlap {
+  /** Sites on which the candidate uses a password of the login (the largest count over the shared passwords: a lower bound). */
+  sites: number
+  /** How many different passwords of the login the candidate uses. */
+  passwords: number
+  /** The fewest logins that share one of those passwords, the candidate included (99 when it is not known). */
+  sharers: number
+  /** The same logins counted as different people: one person's look-alike addresses share the password because it is theirs, so they are counted once (99 when not known). */
+  people: number
+}
+
+export function overlapOf(c: CandidateState): Overlap {
+  const sites = Math.max(c.pwGlobalSites, new Set([...c.pwSite.keys(), ...c.pwSiteOther.keys(), ...c.tiedSites]).size)
+  const passwords = Math.max(c.passwords.size, c.tiedSites.size > 0 ? 1 : 0)
+  const sharers = Math.min(minOf(c.pwSite), minOf(c.pwSiteOther), c.pwGlobal ?? 99)
+  return { sites, passwords, sharers, people: c.pwPeople ?? 99 }
+}
+
+/** The thresholds of `confidenceOf`. */
+export const CONFIDENCE_RULES = {
+  /** Sites a shared password is used on for a high link (two different passwords also count). */
+  highSites: 10,
+  /** Sites for a medium link. */
+  mediumSites: 3,
+  /** A password that this many different people use, or fewer, is rare. */
+  rarePeople: 2,
+  /** A high link needs this many sites for each person who uses the password (unless the password is rare). */
+  highSitesPerPerson: 2,
+  /** A medium link needs this many sites for each person who uses the password (unless the password is rare). */
+  mediumSitesPerPerson: 1,
+} as const
+
+/**
+ * How much a link is worth, from the overlap alone (design: docs/superpowers/specs/2026-11-26-linked-logins-accuracy-and-insight-design.md, "Evidence only"):
+ * the sites a candidate uses a password of the login on, weighed against how many different people use that password. A password two people or fewer use is rare,
+ * so the link stands on its own; a password many people use needs many sites before it says anything (a candidate on 105 sites among 29 people is high, one on
+ * 9 sites among 60 is not). Two different passwords in common count like ten sites. A password almost nobody else uses is a medium sign on one site, never a
+ * high one (one site and one login is thin). A handle, a sign-in at a mail provider or a likeness of names counts for nothing, and a candidate whose sharers are
+ * not known is low. A login that is on many sites and was not pinned to one (no site, no password given) may be several people, so its links stay low.
+ */
+export function confidenceOf(c: CandidateState, ctx: { distinctive: boolean; anchored: boolean }): Confidence {
+  const o = overlapOf(c)
+  const R = CONFIDENCE_RULES
+  if (o.passwords === 0) return 'low'
+  if (!ctx.anchored && !ctx.distinctive) return 'low'
+  const rare = o.people <= R.rarePeople
+  const strong = o.passwords >= 2 || o.sites >= R.highSites
+  if (strong && (rare || o.sites >= R.highSitesPerPerson * o.people)) return 'high'
+  const some = o.passwords >= 2 || o.sites >= R.mediumSites
+  if (rare || (some && o.sites >= R.mediumSitesPerPerson * o.people)) return 'medium'
   return 'low'
 }
 
@@ -456,16 +471,19 @@ export async function associateLogin(
   s1.forEach(([d, p, tied], i) => {
     const others = answers[i].rows
     if (others === null) return
+    const people = peopleIn(others)
     for (const o of others) {
       if (str(o.login_type) !== want || !qualifies(o)) continue
       cand(str(o.e)).inWindow = true
       cand(str(o.e)).passwords.add(p)
       const bucket = tied ? cand(str(o.e)).pwSite : cand(str(o.e)).pwSiteOther
       bucket.set(d, Math.min(bucket.get(d) ?? Number.MAX_SAFE_INTEGER, others.length))
+      cand(str(o.e)).pwPeople = Math.min(cand(str(o.e)).pwPeople ?? Number.MAX_SAFE_INTEGER, people)
     }
   })
   answers.slice(s1.length).forEach(({ rows }, i) => {
     if (rows === null || rows.length >= L.popularityCap) return // a common password tells nothing (counted over the whole table, window or not)
+    const people = peopleIn(rows)
     for (const r of rows) {
       if (str(r.login_type) !== want || !qualifies(r)) continue
       const c = cand(str(r.e))
@@ -473,11 +491,11 @@ export async function associateLogin(
       c.passwords.add(basisPws[i])
       c.pwGlobal = c.pwGlobal === null ? rows.length : Math.min(c.pwGlobal, rows.length)
       c.pwGlobalSites = Math.max(c.pwGlobalSites, Number(r.sites) || 0)
+      c.pwPeople = Math.min(c.pwPeople ?? Number.MAX_SAFE_INTEGER, people)
     }
   })
 
   // 4. S3 and S4 only make sense for an e-mail answer to a handle. S3 prunes with the login's words: with none to prune by it would read the whole table.
-  let handleAddresses: number | null = null // with a window: the addresses with this handle in the whole table
   if (want === 'email' && !n.includes('@')) {
     const h = tc.sql === '1' ? null : await attempt('handle', 'handle', `SELECT lower(email) AS e, domain, count() AS rows${inWin} FROM ulp.credentials
       WHERE ${tc.sql} AND login_type = 'email'
@@ -487,7 +505,6 @@ export async function associateLogin(
       if (h.length >= L.maxGroups) result.tooCommon = true
       // An address is a candidate when one of its rows is in the window; once it is, all of its rows describe it.
       const admitted = new Set(h.filter(qualifies).map(r => str(r.e)))
-      if (win) handleAddresses = new Set(h.map(r => str(r.e))).size
       for (const r of h) {
         if (!admitted.has(str(r.e))) continue
         const c = cand(str(r.e))
@@ -520,36 +537,31 @@ export async function associateLogin(
     }
   }
 
-  const nHandle = handleAddresses ?? [...cands.values()].filter(c => c.observed).length
   const order = { high: 0, medium: 1, low: 2 }
-  const ctx = { distinctive, nHandle, anchored }
+  const ctx = { distinctive, anchored }
+  // Best evidence first: the level, then the sites the candidate uses a password of the login on, then how many of the login's passwords it uses, then the
+  // password fewer people use. Nothing about a handle is read.
   const ranked = [...cands.entries()]
     .filter(([, c]) => !win || c.inWindow)
-    .map(([login, c]) => {
-      let confidence = confidenceOf(c, ctx)
-      // Corroboration: a candidate linked by a password whose handle shares letters with the login (and the letters are not in the password itself).
-      const byPassword = c.pwSite.size > 0 || c.pwSiteOther.size > 0 || c.pwGlobal !== null
-      const shared = byPassword ? sharedLetters(n, login) : ''
-      const corroboration = shared !== '' && ![...c.passwords].some(pw => asciiLower(pw).includes(shared)) ? shared : ''
-      const raised = corroboration !== '' && confidence === 'low'
-      if (raised) confidence = 'medium'
-      return { login, c, confidence, corroboration, raised }
-    })
+    .map(([login, c]) => ({ login, c, confidence: confidenceOf(c, ctx), overlap: overlapOf(c) }))
     .sort((a, b) =>
       order[a.confidence] - order[b.confidence] ||
-      Number(b.corroboration !== '') - Number(a.corroboration !== '') ||
-      minOf(a.c.pwSite) - minOf(b.c.pwSite) ||
-      minOf(a.c.pwSiteOther) - minOf(b.c.pwSiteOther) ||
-      (a.c.pwGlobal ?? 99) - (b.c.pwGlobal ?? 99) ||
+      b.overlap.sites - a.overlap.sites ||
+      b.overlap.passwords - a.overlap.passwords ||
+      a.overlap.people - b.overlap.people ||
+      a.overlap.sharers - b.overlap.sharers ||
       b.c.tiedSites.size - a.c.tiedSites.size ||
       b.c.handleRows - a.c.handleRows ||
       a.login.localeCompare(b.login))
-  result.candidatesTotal = ranked.length
-  result.candidates = ranked.slice(0, L.maxCandidates).map(({ login, c, confidence, corroboration, raised }) => ({
-    login,
-    confidence,
-    evidence: evidenceOf(c, item.site, anchored) + (corroboration ? `; the handle shares "${corroboration}" with the login${raised ? '; raised from low to medium by that' : ''}` : ''),
-    ...(corroboration ? { corroboration } : {}),
+  // One entry per person: a login that is the same name at another provider, with a separator or a number at the end follows the best of them.
+  const groups = groupLogins(ranked)
+  result.candidatesTotal = groups.length
+  result.candidates = groups.slice(0, L.maxCandidates).map(({ lead, others }) => ({
+    login: lead.login,
+    confidence: lead.confidence,
+    evidence: evidenceOf(lead.c, item.site, anchored),
+    overlap: lead.overlap,
+    ...(others.length > 0 ? { aliases: others.map(o => o.login) } : {}),
   }))
   return result
 }

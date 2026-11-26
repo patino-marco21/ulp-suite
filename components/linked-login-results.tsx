@@ -4,7 +4,7 @@ import { useState } from "react"
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, KeyRound, Layers, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ConfidenceBadge, HandleMatch } from "@/components/linked-confidence"
+import { AliasLine, ConfidenceBadge, OverlapLine } from "@/components/linked-confidence"
 import { filterCandidates, splitHints, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
 
 interface LinkedLoginBlockProps {
@@ -102,9 +102,10 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
               <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs break-all">{c.login}</div>
+                <OverlapLine overlap={c.overlap} />
                 <div className="text-[11px] text-muted-foreground mt-0.5">{c.evidence}</div>
+                <AliasLine aliases={c.aliases} onOpen={onOverview} />
               </div>
-              <HandleMatch letters={c.corroboration} />
               <Button size="sm" variant="ghost" className="h-6 text-[11px] shrink-0" title="Open the overview of this login" onClick={() => onOverview(c.login)}>
                 <Layers className="mr-1 h-3 w-3" />Open
               </Button>

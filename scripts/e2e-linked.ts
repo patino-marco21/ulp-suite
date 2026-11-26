@@ -5,8 +5,9 @@
  * It starts a FRESH install on the candidate image, seeds made-up rows, and drives the real session routes with a real login:
  *   - a phone number stored as `+digits`, `digits` and `00digits` (some on the same site with the same password): the counted group and the association
  *     see every form as one login, whichever form is typed, and no form of the number is offered as another login;
- *   - a username whose e-mail has the same password as four other logins, where the e-mail's handle shares letters with the username (raised from low to medium,
- *     with the evidence), and one where the shared password contains those letters (stays low: the guard);
+ *   - a username whose password is shared by logins that use it on very different numbers of sites: the one that uses it on 12 sites is first and high, its
+ *     look-alikes (another provider, a separator) are ONE entry with the others beside it, the one-site sharers are low and in name order, and a login that has
+ *     only the same handle is low and last (a handle counts for nothing);
  *   - a request of 10 logins, so the probes of three logins run together (12 queries at once) against a real ClickHouse;
  *   - an ordinary login is counted as before.
  *
@@ -41,17 +42,16 @@ const NUM = `1555${randomInt(1000000, 9999999)}`
 const PHONE_SITES = [`ph1-${N}.example.test`, `ph2-${N}.example.test`, `ph3-${N}.example.test`]
 const PHONE_PW = [`PhonePw-one-${N}`, `PhonePw-two-${N}`, `PhonePw-three-${N}`]
 
-// Corroboration: alice_w<N> shares a password with five logins on one site; one of them has her handle.
+// Evidence only: alice_w<N> shares a password with six logins. BIG uses it on 12 sites; two look-alikes of BIG on one site each; three others on one site each.
 const ALICE = `alice_w${N}`
-const ALICE_MAIL = `alice.w${N}@mail.test`
 const ALICE_SITE = `corr-${N}.example.test`
-const ALICE_PW = `Sup3rSecret${N}Pw` // does not contain her name
-const ALICE_EXTRA_SITE = `extra-${N}.example.test` // a site her e-mail has and she does not: what the link adds
-// The guard: carol_d<N> shares a password that contains her name with five logins.
-const CAROL = `carol_d${N}`
-const CAROL_MAIL = `carol.d${N}@mail.test`
-const CAROL_SITE = `guard-${N}.example.test`
-const CAROL_PW = `Carol-Rocks-${N}` // contains "carol"
+const ALICE_PW = `Sup3rSecret${N}Pw`
+const BIG = `larry.big${N}@mail.test`
+const BIG_ALIASES = [`larrybig${N}@other.test`, `larry_big${N}@third.test`]
+const BIG_SITES = Array.from({ length: 11 }, (_, i) => `big${i}-${N}.example.test`) // plus ALICE_SITE: 12 sites
+const SMALL = [1, 2, 3].map(i => `solo${i}-${N}@mail.test`)
+const HANDLE_ONLY = `alice_w${N}@handle.test` // the same handle as her, nothing else
+const MARKED_SITE = BIG_SITES[0]
 
 const results: Array<{ ok: boolean; label: string }> = []
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -84,8 +84,8 @@ async function waitFor<T>(label: string, fn: () => T | Promise<T>, timeoutMs: nu
   return null
 }
 
-interface Candidate { login: string; confidence: string; evidence: string; corroboration?: string }
-interface AssociateAnswer { login: string; login_sites: string[]; candidates: Candidate[]; errors: string[] }
+interface Candidate { login: string; confidence: string; evidence: string; overlap: { sites: number; passwords: number; sharers: number; people: number }; aliases?: string[] }
+interface AssociateAnswer { login: string; login_sites: string[]; candidates_total: number; candidates: Candidate[]; errors: string[] }
 interface CountedAnswer { success?: boolean; rows: number; sites: number; passwords: number }
 
 async function main(): Promise<number> {
@@ -158,7 +158,7 @@ async function main(): Promise<number> {
     check('the candidate app started and ran its migrations', !!up)
     if (!up) return 1
 
-    console.log('2. Seed: a phone number in three forms, two logins with a corroborating and a name-built password, ten plain logins')
+    console.log('2. Seed: a phone number in three forms, a password shared by logins of very different reach, ten plain logins')
     const row = (domain: string, email: string, password: string) =>
       `SELECT 'https://${domain}/' AS url, '${email}' AS email, '${password}' AS password, '${domain}' AS domain, 'seed-${N}' AS source_file, '' AS breach_name`
     const rows: string[] = [
@@ -167,15 +167,14 @@ async function main(): Promise<number> {
       row(PHONE_SITES[1], NUM, PHONE_PW[1]),
       row(PHONE_SITES[1], NUM, `${PHONE_PW[1]}-b`),
       row(PHONE_SITES[2], `00${NUM}`, PHONE_PW[2]),
-      row(ALICE_SITE, ALICE, ALICE_PW),
-      row(ALICE_SITE, ALICE_MAIL, ALICE_PW),
-      row(ALICE_EXTRA_SITE, ALICE_MAIL, `Other-${N}-pw`),
-      ...[1, 2, 3, 4].map(i => row(ALICE_SITE, `x${i}-${N}@mail.test`, ALICE_PW)),
-      row(CAROL_SITE, CAROL, CAROL_PW),
-      row(CAROL_SITE, CAROL_MAIL, CAROL_PW),
-      ...[1, 2, 3, 4].map(i => row(CAROL_SITE, `y${i}-${N}@mail.test`, CAROL_PW)),
       // someone else who shares a password with the phone number's +digits row
       row(PHONE_SITES[0], `phone.sharer${N}@mail.test`, PHONE_PW[0]),
+      row(ALICE_SITE, ALICE, ALICE_PW),
+      row(ALICE_SITE, BIG, ALICE_PW),
+      ...BIG_SITES.map(d => row(d, BIG, ALICE_PW)),
+      ...BIG_ALIASES.map(l => row(ALICE_SITE, l, ALICE_PW)),
+      ...SMALL.map(l => row(ALICE_SITE, l, ALICE_PW)),
+      row('handle.test', HANDLE_ONLY, `Unrelated-${N}-pw`),
       ...Array.from({ length: 10 }, (_, i) => row(`plain${i}-${N}.example.test`, `plain${i}_${N}`, `PlainPw${i}-${N}`)),
     ]
     chQuery(`INSERT INTO ulp.credentials (url, email, password, domain, source_file, breach_name) ${rows.join(' UNION ALL ')}`)
@@ -184,7 +183,7 @@ async function main(): Promise<number> {
 
     await login()
     if (keep && CRED_FILE) writeFileSync(CRED_FILE, `${secrets.REHEARSAL_ADMIN_EMAIL}\n${secrets.REHEARSAL_ADMIN_PASSWORD}\n`, { mode: 0o600 })
-    const mark = await asSession('PUT', '/api/lookup/marks', { host: ALICE_EXTRA_SITE, status: 'todo', note: 'made-up note' })
+    const mark = await asSession('PUT', '/api/lookup/marks', { host: MARKED_SITE, status: 'todo', note: 'made-up note' })
     check('a site mark can be set for the overview to show', mark.status === 200, `status ${mark.status}`)
     const anon = await call('POST', '/api/lookup/counted', { login: ALICE })
     check('the routes need a session (401 without one)', anon.status === 401, `status ${anon.status}`)
@@ -202,29 +201,30 @@ async function main(): Promise<number> {
     check('no form of the number is offered as another login', asPhone.status === 200 && !asPhone.answer?.candidates.some(c => forms.has(c.login)), JSON.stringify(asPhone.answer?.candidates.map(c => c.login)))
     check('and the lookup raised no error', (asPhone.answer?.errors.length ?? 1) === 0 && (phone.answer?.errors.length ?? 1) === 0, JSON.stringify(asPhone.answer?.errors))
 
-    console.log('4. A handle that shares letters corroborates a password link; a password built from the name does not')
-    const alice = await associate({ login: ALICE, want: 'email' })
-    const aliceHit = alice.answer?.candidates.find(c => c.login === ALICE_MAIL)
-    check('her e-mail is medium, raised by the handle, with the letters and the evidence', aliceHit?.confidence === 'medium' && aliceHit.corroboration === 'alice' && /raised from low to medium/.test(aliceHit.evidence), JSON.stringify(aliceHit))
-    check('and it is listed first; the four others that share the password stay low', alice.answer?.candidates[0]?.login === ALICE_MAIL && alice.answer.candidates.filter(c => c.login.startsWith('x')).every(c => c.confidence === 'low' && c.corroboration === undefined), JSON.stringify(alice.answer?.candidates.map(c => [c.login.slice(0, 8), c.confidence])))
-    const carol = await associate({ login: CAROL, want: 'email' })
-    const carolHit = carol.answer?.candidates.find(c => c.login === CAROL_MAIL)
-    check('a password that holds the name does not corroborate: the e-mail stays low, without the letters', carolHit?.confidence === 'low' && carolHit.corroboration === undefined, JSON.stringify(carolHit))
+    console.log('4. The evidence decides the order and the level; look-alikes are one entry; a handle counts for nothing')
+    const alice = await associate({ login: ALICE, want: 'email', site: ALICE_SITE })
+    const cands = alice.answer?.candidates ?? []
+    check('the login that uses the password on 12 sites is first and high, with its overlap in numbers: 6 logins use the password, 4 different people (the three look-alikes are one)', cands[0]?.login === BIG && cands[0].confidence === 'high' && cands[0].overlap.sites === 12 && cands[0].overlap.passwords === 1 && cands[0].overlap.sharers === 6 && cands[0].overlap.people === 4, JSON.stringify(cands[0]))
+    check('its two look-alikes (another provider, a separator) are beside it, not listed apart', JSON.stringify([...(cands[0]?.aliases ?? [])].sort()) === JSON.stringify([...BIG_ALIASES].sort()), JSON.stringify(cands[0]?.aliases))
+    check('so there are 5 entries: the person, three one-site sharers and the handle-only login', alice.answer?.candidates_total === 5 && cands.length === 5, `total ${alice.answer?.candidates_total}`)
+    check('the one-site sharers are low and in name order (the alphabet decides only among equals)', JSON.stringify(cands.slice(1, 4).map(c => [c.login, c.confidence])) === JSON.stringify(SMALL.map(l => [l, 'low'])), JSON.stringify(cands.slice(1, 4).map(c => c.login)))
+    check('a login with only her handle is low and last, whatever the handle says', cands[4]?.login === HANDLE_ONLY && cands[4].confidence === 'low' && cands[4].overlap.passwords === 0, JSON.stringify(cands[4]))
+    check('no answer says anything about a matching handle', !/corroborat|handle matches|shares "/.test(JSON.stringify(alice.json)))
 
-    const mail = await counted(ALICE_MAIL)
-    check('her e-mail has a site she lacks (what the link adds), and the mark of that site is readable', mail.status === 200 && mail.c.sites === 2, JSON.stringify(mail.c))
-    const marks = await asSession('POST', '/api/lookup/marks', { hosts: [ALICE_EXTRA_SITE, ALICE_SITE] })
-    check('the marks route returns the mark of that site only', marks.json?.marks?.[ALICE_EXTRA_SITE]?.status === 'todo' && !(ALICE_SITE in (marks.json?.marks ?? {})), JSON.stringify(marks.json).slice(0, 160))
+    const big = await counted(BIG)
+    check('the first entry has sites she lacks (what the link adds): 12 in all', big.status === 200 && big.c.sites === 12, JSON.stringify(big.c))
+    const marks = await asSession('POST', '/api/lookup/marks', { hosts: [MARKED_SITE, ALICE_SITE] })
+    check('the marks route returns the mark of that site only', marks.json?.marks?.[MARKED_SITE]?.status === 'todo' && !(ALICE_SITE in (marks.json?.marks ?? {})), JSON.stringify(marks.json).slice(0, 160))
 
     console.log('5. Ten logins in one request: the probes of three logins run together on a real ClickHouse')
-    const items = [ALICE, CAROL, NUM, ...Array.from({ length: 7 }, (_, i) => `plain${i}_${N}`)].map(l => ({ login: l, want: 'email' }))
+    const items = [ALICE, NUM, ...Array.from({ length: 8 }, (_, i) => `plain${i}_${N}`)].map(l => ({ login: l, want: 'email', ...(l === ALICE ? { site: ALICE_SITE } : {}) }))
     const t = Date.now()
     const many = await asSession('POST', '/api/lookup/associate', { items })
     info('10 logins', `${Date.now() - t} ms`)
     const answers = (many.json?.results ?? []) as AssociateAnswer[]
     check('all ten are answered with no failed step', many.status === 200 && answers.length === 10 && answers.every(a => a.errors.length === 0), `status ${many.status}, ${answers.map(a => a.errors.join('/')).join(',')}`)
-    const sameAlice = answers[0]?.candidates.find(c => c.login === ALICE_MAIL)
-    check('and a login answers the same inside the request as alone', sameAlice?.confidence === 'medium' && sameAlice.corroboration === 'alice', JSON.stringify(sameAlice))
+    const same = answers[0]?.candidates[0]
+    check('and a login answers the same inside the request as alone', same?.login === BIG && same.confidence === 'high' && same.overlap.sites === 12, JSON.stringify(same))
 
     console.log('6. An ordinary login is counted as it always was')
     const plain = await counted(`plain3_${N}`)
