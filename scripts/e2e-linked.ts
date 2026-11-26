@@ -32,6 +32,8 @@ if (!APP.startsWith('ulprehearsal_') || !CH.startsWith('ulprehearsal_') || !BASE
 
 const CANDIDATE_IMAGE = process.env.CANDIDATE_IMAGE ?? 'ulp-suite-app:linked-candidate'
 const keep = process.argv.includes('--keep')
+// With --keep the made-up admin login is written here (mode 0600) so the stack can be driven in a browser.
+const CRED_FILE = process.env.CRED_FILE ?? ''
 const N = randomInt(100000, 999999) // digits only, so no run of letters can come from it
 
 // A phone number in three forms. Site one holds two forms with the same password.
@@ -44,6 +46,7 @@ const ALICE = `alice_w${N}`
 const ALICE_MAIL = `alice.w${N}@mail.test`
 const ALICE_SITE = `corr-${N}.example.test`
 const ALICE_PW = `Sup3rSecret${N}Pw` // does not contain her name
+const ALICE_EXTRA_SITE = `extra-${N}.example.test` // a site her e-mail has and she does not: what the link adds
 // The guard: carol_d<N> shares a password that contains her name with five logins.
 const CAROL = `carol_d${N}`
 const CAROL_MAIL = `carol.d${N}@mail.test`
@@ -166,6 +169,7 @@ async function main(): Promise<number> {
       row(PHONE_SITES[2], `00${NUM}`, PHONE_PW[2]),
       row(ALICE_SITE, ALICE, ALICE_PW),
       row(ALICE_SITE, ALICE_MAIL, ALICE_PW),
+      row(ALICE_EXTRA_SITE, ALICE_MAIL, `Other-${N}-pw`),
       ...[1, 2, 3, 4].map(i => row(ALICE_SITE, `x${i}-${N}@mail.test`, ALICE_PW)),
       row(CAROL_SITE, CAROL, CAROL_PW),
       row(CAROL_SITE, CAROL_MAIL, CAROL_PW),
@@ -179,6 +183,9 @@ async function main(): Promise<number> {
     check('the seed is in', seeded === String(rows.length), `rows ${seeded}`)
 
     await login()
+    if (keep && CRED_FILE) writeFileSync(CRED_FILE, `${secrets.REHEARSAL_ADMIN_EMAIL}\n${secrets.REHEARSAL_ADMIN_PASSWORD}\n`, { mode: 0o600 })
+    const mark = await asSession('PUT', '/api/lookup/marks', { host: ALICE_EXTRA_SITE, status: 'todo', note: 'made-up note' })
+    check('a site mark can be set for the overview to show', mark.status === 200, `status ${mark.status}`)
     const anon = await call('POST', '/api/lookup/counted', { login: ALICE })
     check('the routes need a session (401 without one)', anon.status === 401, `status ${anon.status}`)
 
@@ -203,6 +210,11 @@ async function main(): Promise<number> {
     const carol = await associate({ login: CAROL, want: 'email' })
     const carolHit = carol.answer?.candidates.find(c => c.login === CAROL_MAIL)
     check('a password that holds the name does not corroborate: the e-mail stays low, without the letters', carolHit?.confidence === 'low' && carolHit.corroboration === undefined, JSON.stringify(carolHit))
+
+    const mail = await counted(ALICE_MAIL)
+    check('her e-mail has a site she lacks (what the link adds), and the mark of that site is readable', mail.status === 200 && mail.c.sites === 2, JSON.stringify(mail.c))
+    const marks = await asSession('POST', '/api/lookup/marks', { hosts: [ALICE_EXTRA_SITE, ALICE_SITE] })
+    check('the marks route returns the mark of that site only', marks.json?.marks?.[ALICE_EXTRA_SITE]?.status === 'todo' && !(ALICE_SITE in (marks.json?.marks ?? {})), JSON.stringify(marks.json).slice(0, 160))
 
     console.log('5. Ten logins in one request: the probes of three logins run together on a real ClickHouse')
     const items = [ALICE, CAROL, NUM, ...Array.from({ length: 7 }, (_, i) => `plain${i}_${N}`)].map(l => ({ login: l, want: 'email' }))
