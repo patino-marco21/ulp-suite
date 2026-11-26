@@ -646,6 +646,8 @@ export default function DocsPage() {
       "want": "email",
       "anchored": true,        // pinned to the given site, so reuse on other sites counts
       "too_common": false,     // true: the handle matches too many rows to attribute to one person
+      "held_low": 0,           // entries held at low only because the login is on more than 5 sites and no site or password pinned it (they would be medium or high)
+      "common_passwords": 0,   // passwords of the login that 300 or more logins use: they tell nothing and were left out
       "login_sites": ["example.com", "other.org"],
       "candidates_total": 1,
       "candidates": [
@@ -654,6 +656,7 @@ export default function DocsPage() {
           "confidence": "medium",
           "evidence": "same password as the username on example.com (2 logins share it)",
           "overlap": { "sites": 3, "passwords": 1, "sharers": 2, "people": 1 },   // what it has in common with the login: the numbers the confidence is made of
+          "reason": "A password only 1 person uses, on 3 sites; high needs 10 sites or two of the login's passwords.",   // the level in those numbers
           "aliases": ["someone@other.example"]                        // the same person written another way, listed here instead of apart (only when there are any)
         }
       ],

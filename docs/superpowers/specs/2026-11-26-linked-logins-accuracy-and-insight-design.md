@@ -39,10 +39,27 @@ The method was validated on one list of 122 names and a few constructed pairs. M
 - **From a credential to its overview.** The detail sheet of a credential on the Credentials page gets an Overview button that opens the same overview dialog as the Linked Logins page.
 - **Phones.** A login that is seven to fifteen digits with an optional `+` is looked up as `+digits`, `digits`, `00digits` and as given, and the login's other forms are never offered as other logins. The query text changes only for such logins; every other login runs the same SQL as before. This changes a query, so it ends with the rehearsal.
 
+## What other tools do (researched 2026-11-26), what was taken, what was measured and left
+
+Public descriptions only (vendor pages, documentation, papers); none publishes its thresholds or how it avoids linking on a common value.
+
+| Pattern | Who | Here |
+|---|---|---|
+| Pivot from one attribute to related records, name the attribute a link stands on | breach-intelligence platforms (SpyCloud IDLink, Constella, DeHashed and the like) | Done: the evidence line and the overlap numbers; the pivot is on the password only, one step (the hop tree was measured: no new high link in 76 logins). |
+| A match on a rare value weighs more than one on a common value (term-frequency adjustment) | Fellegi-Sunter record linkage, Splink | Done: the number of different people who use the password weighs the sites. |
+| Values shared by too many entities are not used to find candidates, and the skipped groups are reported | Senzing ("generic" values), SQL identity resolution (`max_group_size`, skipped groups logged), block purging in record linkage | Done at 300 logins; **added:** the answer says how many of the login's passwords were left out for it (`common_passwords`). |
+| The reasons for a result are shown, not only the result | Splink waterfall of partial match weights, SpyCloud's per-link attribute and confidence | **Added:** every candidate carries `reason` (what a medium or high link stands on, what a low one lacks, what a held one would be); the CSV carries the numbers and the reason. |
+| Relevance filtering: say what was kept out of the answer | SpyCloud | **Added:** `held_low`, the number of entries the many-sites rule holds at low, with a note that points to "Link by this site". |
+| Look-alike records are one entity | Maltego merges the same entity, entity-resolution engines | Done: one entry per person. |
+| Weights that sum into one score (log-odds) | Splink, SpyCloud (0-1,000) | **Measured, not built:** 244 lookups with a password link, 1,573 entries; inside a lookup, how often an entry that looks like the login ranks above one that does not: 0.62 for the current order, 0.58-0.61 for 24 variants of a summed score (sites, people, passwords at several weights); the top entry looks like the login 53% against 49-56%. No gain, and the levels are easier to explain. |
+| The stealer log or machine a record came from is the unit | SpyCloud (log id, machine id), Hudson Rock, Recorded Future | **Measured, not built:** the table has `source_file` and `imported_at`, but 1,463 sources have a median of 213,654 lines, 474 of them over a million lines hold 96.8% of all lines (4.64 of 4.80 billion), and the 215 sources of 1,000 lines or fewer hold 24,405 lines in all. A source is a compilation, not a person; `source_file` has no index, so a lookup by it would read the whole table. |
+| How unusual a user name is, as the strongest username signal | Perito et al., Zafarani and Liu | Not built: the owner ruled the handle out as evidence. |
+| Transformed passwords (a number or a capital added) as links | Das et al., password-reuse studies | Not built, not measured: a variant is a more common password than the exact one, and a lookup of the variants needs either a scan of a derived column or a set of generated spellings. |
+
 ## Proof and build order
 
 1. S1/S2 together: unit test (the probes overlap, at most four, same answer), then the old and new library on the live table for the same logins, read-only: identical answers and the time.
-2. The overlap, the level, the order, the grouping, the hints and the legend: unit tests with the fake runner and the pure helpers, then the same live sample again to see how the levels spread and how often a level's candidates look like the login (as a check only).
+2. The overlap, the level, the order, the grouping, the reasons, the held and left-out counts, the hints and the legend: unit tests with the fake runner and the pure helpers, then the same live sample again to see how the levels spread and how often a level's candidates look like the login (as a check only).
 3. Phones: unit tests for the forms and the SQL (non-phone logins unchanged byte for byte), then the rehearsal on the built image with made-up numbers stored in all four forms.
 4. The overview and the Credentials button: pure helpers tested, typecheck, tests, lint.
 5. README, this file's status, then the rehearsal of the candidate image, and a deploy to the local app with a rollback tag first. Merge stays the owner's call after their test.
@@ -62,4 +79,5 @@ Built as designed, then corrected once by the owner (the evidence-only model abo
 - **Speed.** A lookup took a median 3.5 s before and 2.2 s after in the first comparison (96 logins, the machine busy with other work); the earlier measurement put the S1 and S2 queries at 74% of a lookup's time. Four versions of the library on those 96 logins: the speed change alters no level (the candidate set of a capped query varies from run to run in 17-21 lookups for the old library against itself as much as against the new one, a weak candidate swapped for another one).
 - **Insight.** 415 of 557 medium or high links (75%) add at least one site of the link's top 20 sites (median 1, up to 20), measured on the first build.
 - **Phones.** Rehearsed on the built image: a number stored as `+digits`, `digits` and `00digits` is counted as one login (5 rows, 3 sites, 4 passwords) whichever form is typed, no form is offered as another login, an ordinary login is counted as before, and ten logins in one request are answered with no failed step.
+- **Reasons and notes.** Every candidate says why it has its level; the page shows it under the numbers, and shows "N links held at low: not pinned to a site" and "N common passwords left out" when they apply. No query changed.
 - **What is left.** The weak candidates of a lookup are not reproducible (a capped query reads its groups in an order that varies): it affects about one lookup in five and never a medium or high link; sorting those queries would change their plans and is not done. The thresholds are in `CONFIDENCE_RULES` and the owner's to move.

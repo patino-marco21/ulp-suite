@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { SegmentedToggle } from "@/components/segmented-toggle"
 import { Stat } from "@/components/linked-stat"
-import { AliasLine, ConfidenceBadge, ConfidenceLegend, OverlapLine } from "@/components/linked-confidence"
+import { AliasLine, ConfidenceBadge, ConfidenceLegend, LookupNotes, OverlapLine } from "@/components/linked-confidence"
 import { useAddedSites, useSiteMarks, type Load } from "@/components/linked-overview-hooks"
 import { MarkIcon } from "@/components/site-mark-cell"
 import { useToast } from "@/hooks/use-toast"
@@ -102,7 +102,7 @@ function CandidateRow({ c, added, marks, onOpen, onCopy }: {
       <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="break-all font-mono text-xs">{c.login}</div>
-        <OverlapLine overlap={c.overlap} />
+        <OverlapLine overlap={c.overlap} reason={c.reason} />
         <div className="mt-0.5 text-[11px] text-muted-foreground">{c.evidence}</div>
         <AliasLine aliases={c.aliases} onOpen={onOpen} />
         {added && added.length > 0 && (
@@ -455,6 +455,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                 <div className="flex flex-wrap items-center gap-2">
                   {linked.data.too_common && <Badge variant="outline" className="text-[10px]" title="So many sites and passwords that the matches cannot be tied to one person">too common to attribute</Badge>}
                   {linked.data.anchored && <Badge variant="outline" className="text-[10px]" title="Started from the site or password given, so the matches are tighter">narrowed by the site or password given</Badge>}
+                  <LookupNotes heldLow={linked.data.held_low} commonPasswords={linked.data.common_passwords} />
                   {linked.data.errors.length > 0 && <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-500">did not finish: {linked.data.errors.join("; ")}</Badge>}
                 </div>
                 {linked.data.candidates.length === 0 ? (

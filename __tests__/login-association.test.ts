@@ -6,6 +6,7 @@ import {
   buildPasswordLookupSql,
   confidenceOf,
   overlapOf,
+  reasonFor,
   loginForms,
   loginMatch,
   lookupPassword,
@@ -149,6 +150,36 @@ describe('confidenceOf: the evidence and the overlap decide, a handle never does
     expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: false, distinctive: false }))).toBe('low')
     expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: false, distinctive: true }))).toBe('high')
     expect(confidenceOf(linked({ pwGlobalSites: 105 }), ctx({ anchored: true, distinctive: false }))).toBe('high')
+  })
+})
+
+describe('reasonFor: the level said in the numbers it is made of', () => {
+  const linked = (over: Partial<CandidateState> = {}) => state({ passwords: new Set(['p1']), pwGlobal: 44, pwPeople: 29, pwGlobalSites: 1, ...over })
+
+  test('a candidate with no password in common says that a handle or a sign-in is not evidence', () => {
+    expect(reasonFor(state({ observed: true, handleRows: 5 }), ctx())).toBe('Nothing in common but the handle or a sign-in, which is not evidence.')
+  })
+
+  test('a high link says the sites it stands on, or the rare password', () => {
+    expect(reasonFor(linked({ pwGlobalSites: 105 }), ctx())).toBe('105 sites among 29 people who use the password: at least 2 sites for each person.')
+    expect(reasonFor(linked({ pwGlobalSites: 12, pwPeople: 1, pwGlobal: 1 }), ctx())).toBe('A password only 1 person uses, on 12 sites.')
+    expect(reasonFor(linked({ passwords: new Set(['p1', 'p2']), pwPeople: 2, pwGlobal: 2 }), ctx())).toBe("A password only 2 people use, on 1 site and 2 of the login's passwords in common.")
+  })
+
+  test('a medium link says why it is not high', () => {
+    expect(reasonFor(linked({ pwGlobal: 1, pwPeople: 1 }), ctx())).toBe("A password only 1 person uses, on 1 site; high needs 10 sites or two of the login's passwords.")
+    expect(reasonFor(linked({ pwGlobalSites: 5, pwPeople: 5 }), ctx())).toBe('5 sites among 5 people who use the password: at least as many sites as people; high needs 10 sites and 2 for each person.')
+  })
+
+  test('a low link says what it lacks, and says so when the number of people is not known', () => {
+    expect(reasonFor(linked({ pwGlobalSites: 10 }), ctx())).toBe('10 sites among 29 people who use the password: medium needs 3 sites and at least as many sites as people, or a password 2 people or fewer use.')
+    expect(reasonFor(state({ tiedSites: new Set(['a.test', 'b.test', 'c.test']), passwords: new Set(['p1']) }), ctx())).toBe('How many people use the password is not known.')
+  })
+
+  test('a link held at low only because the login is on many sites and was not pinned says what it would be', () => {
+    expect(reasonFor(linked({ pwGlobalSites: 105 }), ctx({ anchored: false, distinctive: false }))).toBe(
+      'Held at low (would be high): the login is on more than 5 sites and was not pinned to a site or a password.')
+    expect(reasonFor(linked({ pwGlobalSites: 1 }), ctx({ anchored: false, distinctive: false }))).toContain('29 people who use the password')
   })
 })
 
@@ -669,6 +700,13 @@ describe('associateLogin: the order is the evidence, and one person is one entry
     expect(r.candidates[1].aliases).toBeUndefined()
   })
 
+  test('every candidate says why it has its level, in the numbers', async () => {
+    const { run } = anchoredRun([email('d-main@mail.test', 105), email('a-first@mail.test', 1), email('b@mail.test', 1)])
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates[0].reason).toBe('105 sites among 3 people who use the password: at least 2 sites for each person.')
+    expect(r.candidates[1].reason).toContain('1 site among 3 people')
+  })
+
   test('the logins that share a password are counted as logins and as different people: the same name written four ways is one person, not four', async () => {
     const { run } = anchoredRun([
       email('carla.ruiz@gmail.test', 105), email('carla.ruiz@cei.test', 1), email('carlaruiz@mail.test', 1), email('carlaruis@gmail.test', 1), email('someone.else@mail.test', 2),
@@ -687,5 +725,43 @@ describe('associateLogin: the order is the evidence, and one person is one entry
     expect(r.candidates.map(c => c.login)).toEqual(['f1@mail.test', 'f2@mail.test', 'f3@mail.test', 'zzz-other@mail.test', 'alice_w@mail.test'])
     expect(r.candidates.every(c => c.confidence === 'low')).toBe(true)
     expect(JSON.stringify(r)).not.toMatch(/corroborat|handle matches|shares "/)
+  })
+})
+
+describe('associateLogin: what was held back or left out is said', () => {
+  const email = (e: string, sites: number) => ({ e, login_type: 'email', sites: String(sites) })
+
+  test('a login on more than five sites with no site or password given holds its links at low and counts them', async () => {
+    const domains = ['a.test', 'b.test', 'c.test', 'd.test', 'e.test', 'f.test']
+    const { run } = runnerOf((tag) => {
+      if (tag === 'own') return domains.map(domain => ({ domain, password: PW }))
+      if (tag === 's2') return [email('main@mail.test', 12), email('other@mail.test', 1), email('third@mail.test', 1)]
+      return []
+    })
+    const r = await associateLogin(item(), run)
+    expect(r.anchored).toBe(false)
+    expect(r.heldLow).toBe(1)
+    expect(r.candidates[0]).toMatchObject({ login: 'main@mail.test', confidence: 'low' })
+    expect(r.candidates[0].reason).toMatch(/^Held at low \(would be high\)/)
+  })
+
+  test('a login pinned to a site holds nothing back', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'a.test', password: PW }] : tag === 's2' ? [email('main@mail.test', 12)] : []))
+    const r = await associateLogin(item({ site: 'a.test' }), run)
+    expect(r.heldLow).toBe(0)
+    expect(r.candidates[0].confidence).not.toBe('low')
+  })
+
+  test("a password that 300 or more logins use is left out, and the answer says how many of the login's passwords were", async () => {
+    const crowd = Array.from({ length: ASSOCIATE_LIMITS.popularityCap }, (_, i) => email(`user${i}@mail.test`, 1))
+    const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : tag === 's2' ? crowd : []))
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates).toEqual([])
+    expect(r.commonPasswords).toBe(1)
+  })
+
+  test('a password that fewer logins use is not counted as left out', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : tag === 's2' ? [email('main@mail.test', 3)] : []))
+    expect((await associateLogin(item({ site: 'example-site.test' }), run)).commonPasswords).toBe(0)
   })
 })

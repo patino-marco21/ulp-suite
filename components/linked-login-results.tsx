@@ -4,7 +4,7 @@ import { useState } from "react"
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, KeyRound, Layers, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { AliasLine, ConfidenceBadge, OverlapLine } from "@/components/linked-confidence"
+import { AliasLine, ConfidenceBadge, LookupNotes, OverlapLine } from "@/components/linked-confidence"
 import { filterCandidates, splitHints, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
 
 interface LinkedLoginBlockProps {
@@ -97,12 +97,17 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
               {r.anchored ? ". Narrowed by the site or password given, so the matches are tighter." : ""}
             </div>
           )}
+          {((r.held_low ?? 0) > 0 || (r.common_passwords ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 border-b bg-muted/20">
+              <LookupNotes heldLow={r.held_low} commonPasswords={r.common_passwords} />
+            </div>
+          )}
           {listed.map((c, i) => (
             <div key={`${i}-${c.login}`} className="flex items-start gap-3 px-4 py-2 border-t first:border-t-0 hover:bg-muted/20">
               <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs break-all">{c.login}</div>
-                <OverlapLine overlap={c.overlap} />
+                <OverlapLine overlap={c.overlap} reason={c.reason} />
                 <div className="text-[11px] text-muted-foreground mt-0.5">{c.evidence}</div>
                 <AliasLine aliases={c.aliases} onOpen={onOverview} />
               </div>

@@ -84,7 +84,7 @@ async function waitFor<T>(label: string, fn: () => T | Promise<T>, timeoutMs: nu
   return null
 }
 
-interface Candidate { login: string; confidence: string; evidence: string; overlap: { sites: number; passwords: number; sharers: number; people: number }; aliases?: string[] }
+interface Candidate { login: string; confidence: string; evidence: string; overlap: { sites: number; passwords: number; sharers: number; people: number }; reason: string; aliases?: string[] }
 interface AssociateAnswer { login: string; login_sites: string[]; candidates_total: number; candidates: Candidate[]; errors: string[] }
 interface CountedAnswer { success?: boolean; rows: number; sites: number; passwords: number }
 
@@ -209,6 +209,8 @@ async function main(): Promise<number> {
     check('so there are 5 entries: the person, three one-site sharers and the handle-only login', alice.answer?.candidates_total === 5 && cands.length === 5, `total ${alice.answer?.candidates_total}`)
     check('the one-site sharers are low and in name order (the alphabet decides only among equals)', JSON.stringify(cands.slice(1, 4).map(c => [c.login, c.confidence])) === JSON.stringify(SMALL.map(l => [l, 'low'])), JSON.stringify(cands.slice(1, 4).map(c => c.login)))
     check('a login with only her handle is low and last, whatever the handle says', cands[4]?.login === HANDLE_ONLY && cands[4].confidence === 'low' && cands[4].overlap.passwords === 0, JSON.stringify(cands[4]))
+    check('every entry says why it has its level, in its numbers', cands.length === 5 && cands.every(c => typeof c.reason === 'string' && c.reason.length > 0) && /12 sites among 4 people/.test(cands[0].reason), JSON.stringify(cands[0]?.reason))
+    check('nothing was held back or left out for this pinned login', (alice.json?.results?.[0]?.held_low ?? -1) === 0 && (alice.json?.results?.[0]?.common_passwords ?? -1) === 0, JSON.stringify([alice.json?.results?.[0]?.held_low, alice.json?.results?.[0]?.common_passwords]))
     check('no answer says anything about a matching handle', !/corroborat|handle matches|shares "/.test(JSON.stringify(alice.json)))
 
     const big = await counted(BIG)

@@ -22,16 +22,40 @@ export function ConfidenceBadge({ confidence, className = "" }: { confidence: Co
   )
 }
 
-/** What the candidate has in common with the login, in numbers: the sites it uses a password of the login on and how many logins (and different people) use that password. */
-export function OverlapLine({ overlap }: { overlap?: LinkedOverlap }) {
-  if (!overlap || overlap.passwords === 0) return null
+/** What the candidate has in common with the login, in numbers: the sites it uses a password of the login on and how many logins (and different people) use that password; under it, why that is the level it has. */
+export function OverlapLine({ overlap, reason }: { overlap?: LinkedOverlap; reason?: string }) {
+  if (!overlap || overlap.passwords === 0) return reason ? <div className="mt-0.5 text-[11px] text-muted-foreground">{reason}</div> : null
   const s = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
   return (
-    <div className="mt-0.5 text-[11px] text-foreground/80" title="The sites it uses a password of the login on, and how many logins use that password (the same name at other providers counted once as different people)">
-      Uses {overlap.passwords === 1 ? "a password" : `${overlap.passwords} passwords`} of the login on {s(overlap.sites, "site")}
-      {overlap.sharers < 99 ? ` · ${s(overlap.sharers, "login")} use${overlap.sharers === 1 ? "s" : ""} it` : ""}
-      {overlap.people < 99 && overlap.people < overlap.sharers ? `, ${s(overlap.people, "different person").replace("persons", "people")}` : ""}
-    </div>
+    <>
+      <div className="mt-0.5 text-[11px] text-foreground/80" title="The sites it uses a password of the login on, and how many logins use that password (the same name at other providers counted once as different people)">
+        Uses {overlap.passwords === 1 ? "a password" : `${overlap.passwords} passwords`} of the login on {s(overlap.sites, "site")}
+        {overlap.sharers < 99 ? ` · ${s(overlap.sharers, "login")} use${overlap.sharers === 1 ? "s" : ""} it` : ""}
+        {overlap.people < 99 && overlap.people < overlap.sharers ? `, ${s(overlap.people, "different person").replace("persons", "people")}` : ""}
+      </div>
+      {reason && <div className="text-[11px] text-muted-foreground" title="Why it has this level">{reason}</div>}
+    </>
+  )
+}
+
+/** What a lookup held back or left out, said in the open: links held at low by the many-sites rule, and passwords too common to say anything. */
+export function LookupNotes({ heldLow, commonPasswords }: { heldLow?: number; commonPasswords?: number }) {
+  const held = heldLow ?? 0
+  const common = commonPasswords ?? 0
+  if (held === 0 && common === 0) return null
+  return (
+    <>
+      {held > 0 && (
+        <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-500" title="This login is on more than 5 sites, so it may be several people: every link stays low until a site or a password pins it. Use Link by this site on a site below.">
+          {held} link{held === 1 ? "" : "s"} held at low: not pinned to a site
+        </Badge>
+      )}
+      {common > 0 && (
+        <Badge variant="outline" className="text-[10px]" title="Used by 300 or more logins, so it says nothing about who the login is: it was left out">
+          {common} common password{common === 1 ? "" : "s"} left out
+        </Badge>
+      )}
+    </>
   )
 }
 

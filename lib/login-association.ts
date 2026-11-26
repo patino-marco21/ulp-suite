@@ -80,6 +80,8 @@ export interface Candidate {
   evidence: string
   /** What the candidate has in common with the login: the numbers the confidence is made of. */
   overlap: Overlap
+  /** The level in the numbers it is made of (`reasonFor`). */
+  reason: string
   /** Other logins that are the same person written another way (another provider, a separator, a number at the end), listed with this one instead of apart. */
   aliases?: string[]
 }
@@ -91,6 +93,10 @@ export interface AssociateResult {
   anchored: boolean
   /** The handle matched too many rows to attribute to one person. */
   tooCommon: boolean
+  /** Entries held at low only because the login is on many sites and was not pinned to a site or a password (they would be medium or high). */
+  heldLow: number
+  /** Passwords of the login that 300 or more logins use: they tell nothing and were left out. */
+  commonPasswords: number
   loginSites: string[]
   candidatesTotal: number
   candidates: Candidate[]
@@ -296,6 +302,35 @@ export function confidenceOf(c: CandidateState, ctx: { distinctive: boolean; anc
   return 'low'
 }
 
+const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+/**
+ * The level of a candidate in the numbers it is made of, as a sentence (the way Splink breaks a match weight into its parts, and SpyCloud names the attribute a
+ * link stands on): what it stands on when it is medium or high, what it lacks when it is low, and what it would be when only the many-sites rule holds it down.
+ */
+export function reasonFor(c: CandidateState, ctx: { distinctive: boolean; anchored: boolean }): string {
+  const o = overlapOf(c)
+  const R = CONFIDENCE_RULES
+  if (o.passwords === 0) return 'Nothing in common but the handle or a sign-in, which is not evidence.'
+  const level = confidenceOf(c, ctx)
+  const open = confidenceOf(c, { anchored: true, distinctive: true })
+  if (level === 'low' && open !== 'low') return `Held at low (would be ${open}): the login is on more than ${ASSOCIATE_LIMITS.distinctiveSites} sites and was not pinned to a site or a password.`
+  if (o.people >= 99) return 'How many people use the password is not known.'
+  const sites = count(o.sites, 'site', 'sites')
+  const among = `${sites} among ${count(o.people, 'person', 'people')} who use the password`
+  const rare = `A password only ${o.people === 1 ? '1 person uses' : `${o.people} people use`}, on ${sites}`
+  if (level === 'high') {
+    if (o.people <= R.rarePeople) return `${rare}${o.passwords >= 2 ? ` and ${o.passwords} of the login's passwords in common` : ''}.`
+    return `${among}: at least ${R.highSitesPerPerson} sites for each person.`
+  }
+  if (level === 'medium') {
+    if (o.people <= R.rarePeople) return `${rare}; high needs ${R.highSites} sites or two of the login's passwords.`
+    const high = o.passwords >= 2 ? `${R.highSitesPerPerson} sites for each person` : `${R.highSites} sites and ${R.highSitesPerPerson} for each person`
+    return `${among}: at least as many sites as people; high needs ${high}.`
+  }
+  return `${among}: medium needs ${R.mediumSites} sites and at least as many sites as people, or a password ${R.rarePeople} people or fewer use.`
+}
+
 function evidenceOf(c: CandidateState, anchorSite: string | undefined, anchored: boolean): string {
   const out: string[] = []
   const best = (m: Map<string, number>) => [...m.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0]
@@ -389,7 +424,7 @@ export async function associateLogin(
     }
   }
 
-  const result: AssociateResult = { login: n, want, anchored: false, tooCommon: false, loginSites: [], candidatesTotal: 0, candidates: [], errors }
+  const result: AssociateResult = { login: n, want, anchored: false, tooCommon: false, heldLow: 0, commonPasswords: 0, loginSites: [], candidatesTotal: 0, candidates: [], errors }
 
   // 1. the login's own rows: its sites and passwords
   // (With a window the query also says which groups have a row in it; nothing is filtered: the whole table identifies the account.)
@@ -482,6 +517,7 @@ export async function associateLogin(
     }
   })
   answers.slice(s1.length).forEach(({ rows }, i) => {
+    if (rows !== null && rows.length >= L.popularityCap) result.commonPasswords++
     if (rows === null || rows.length >= L.popularityCap) return // a common password tells nothing (counted over the whole table, window or not)
     const people = peopleIn(rows)
     for (const r of rows) {
@@ -556,11 +592,14 @@ export async function associateLogin(
   // One entry per person: a login that is the same name at another provider, with a separator or a number at the end follows the best of them.
   const groups = groupLogins(ranked)
   result.candidatesTotal = groups.length
+  const pinned = { distinctive: true, anchored: true }
+  result.heldLow = groups.filter(({ lead }) => lead.confidence === 'low' && confidenceOf(lead.c, pinned) !== 'low').length
   result.candidates = groups.slice(0, L.maxCandidates).map(({ lead, others }) => ({
     login: lead.login,
     confidence: lead.confidence,
     evidence: evidenceOf(lead.c, item.site, anchored),
     overlap: lead.overlap,
+    reason: reasonFor(lead.c, ctx),
     ...(others.length > 0 ? { aliases: others.map(o => o.login) } : {}),
   }))
   return result

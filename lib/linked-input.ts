@@ -48,6 +48,8 @@ export interface LinkedCandidate {
   confidence: Confidence
   evidence: string
   overlap?: LinkedOverlap
+  /** The level in the numbers it is made of. */
+  reason?: string
   /** The same person written another way, listed with this one. */
   aliases?: string[]
 }
@@ -63,6 +65,10 @@ export interface AssociateResultJson {
   want: WantedLogin
   anchored: boolean
   too_common: boolean
+  /** Entries held at low only because the login is on many sites and was not pinned to a site or a password. */
+  held_low?: number
+  /** Passwords of the login that 300 or more logins use, left out because they tell nothing. */
+  common_passwords?: number
   login_sites: string[]
   candidates_total: number
   candidates: LinkedCandidate[]
@@ -424,14 +430,14 @@ export function summarizeRun(rows: LinkedRow[]): RunSummary {
   return out
 }
 
-const CSV_HEADER = 'login,want,anchored,too_common,candidate,confidence,evidence,error'
+const CSV_HEADER = 'login,want,anchored,too_common,candidate,confidence,evidence,error,sites,passwords,sharing_logins,people,reason'
 
 /** The answers as a file, what the confidence chips show: a line per candidate, one for a login left with none, one for a login that failed. */
 export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
   const lines: string[] = []
   for (const row of rows) {
     if ('failed' in row) {
-      lines.push([csvCell(row.login), '', '', '', '', '', '', csvCell(row.failed)].join(','))
+      lines.push([csvCell(row.login), '', '', '', '', '', '', csvCell(row.failed), '', '', '', '', ''].join(','))
       continue
     }
     const r = row.result
@@ -439,9 +445,13 @@ export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
     const error = csvCell(r.errors.join('; '))
     const shown = filterCandidates(r.candidates, filter)
     if (shown.length === 0) {
-      lines.push([...head, csvCell(''), '', csvCell(''), error].join(','))
+      lines.push([...head, csvCell(''), '', csvCell(''), error, '', '', '', '', csvCell('')].join(','))
     } else {
-      for (const c of shown) lines.push([...head, csvCell(c.login), c.confidence, csvCell(evidenceWithAliases(c)), error].join(','))
+      for (const c of shown) {
+        const o = c.overlap
+        const numbers = o ? [o.sites, o.passwords, o.sharers < 99 ? o.sharers : '', o.people < 99 ? o.people : ''] : ['', '', '', '']
+        lines.push([...head, csvCell(c.login), c.confidence, csvCell(evidenceWithAliases(c)), error, ...numbers, csvCell(c.reason ?? '')].join(','))
+      }
     }
   }
   return [CSV_HEADER, ...lines].join('\n')
