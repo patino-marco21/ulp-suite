@@ -41,6 +41,8 @@ export interface LinkedOverlap {
   sharers: number
   /** The same logins counted as different people, one person's look-alike addresses counted once (99 when not known). */
   people: number
+  /** How many of the login's passwords it uses a changed form of (the same word with other digits or symbols): a lead that finds it, never one that raises its level. */
+  variants?: number
 }
 
 export interface LinkedCandidate {
@@ -69,6 +71,8 @@ export interface AssociateResultJson {
   held_low?: number
   /** Passwords of the login that 300 or more logins use, left out because they tell nothing. */
   common_passwords?: number
+  /** The login's name is 12 characters or more and one or two addresses carry it: the many-sites rule did not hold its links back. */
+  rare_handle?: boolean
   login_sites: string[]
   candidates_total: number
   candidates: LinkedCandidate[]
@@ -430,14 +434,14 @@ export function summarizeRun(rows: LinkedRow[]): RunSummary {
   return out
 }
 
-const CSV_HEADER = 'login,want,anchored,too_common,candidate,confidence,evidence,error,sites,passwords,sharing_logins,people,reason'
+const CSV_HEADER = 'login,want,anchored,too_common,candidate,confidence,evidence,error,sites,passwords,sharing_logins,people,variants,reason'
 
 /** The answers as a file, what the confidence chips show: a line per candidate, one for a login left with none, one for a login that failed. */
 export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
   const lines: string[] = []
   for (const row of rows) {
     if ('failed' in row) {
-      lines.push([csvCell(row.login), '', '', '', '', '', '', csvCell(row.failed), '', '', '', '', ''].join(','))
+      lines.push([csvCell(row.login), '', '', '', '', '', '', csvCell(row.failed), '', '', '', '', '', ''].join(','))
       continue
     }
     const r = row.result
@@ -445,11 +449,11 @@ export function linkedCsv(rows: LinkedRow[], filter: ConfidenceFilter): string {
     const error = csvCell(r.errors.join('; '))
     const shown = filterCandidates(r.candidates, filter)
     if (shown.length === 0) {
-      lines.push([...head, csvCell(''), '', csvCell(''), error, '', '', '', '', csvCell('')].join(','))
+      lines.push([...head, csvCell(''), '', csvCell(''), error, '', '', '', '', '', csvCell('')].join(','))
     } else {
       for (const c of shown) {
         const o = c.overlap
-        const numbers = o ? [o.sites, o.passwords, o.sharers < 99 ? o.sharers : '', o.people < 99 ? o.people : ''] : ['', '', '', '']
+        const numbers = o ? [o.sites, o.passwords, o.sharers < 99 ? o.sharers : '', o.people < 99 ? o.people : '', o.variants ?? 0] : ['', '', '', '', '']
         lines.push([...head, csvCell(c.login), c.confidence, csvCell(evidenceWithAliases(c)), error, ...numbers, csvCell(c.reason ?? '')].join(','))
       }
     }

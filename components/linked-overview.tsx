@@ -455,7 +455,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                 <div className="flex flex-wrap items-center gap-2">
                   {linked.data.too_common && <Badge variant="outline" className="text-[10px]" title="So many sites and passwords that the matches cannot be tied to one person">too common to attribute</Badge>}
                   {linked.data.anchored && <Badge variant="outline" className="text-[10px]" title="Started from the site or password given, so the matches are tighter">narrowed by the site or password given</Badge>}
-                  <LookupNotes heldLow={linked.data.held_low} commonPasswords={linked.data.common_passwords} />
+                  <LookupNotes heldLow={linked.data.held_low} commonPasswords={linked.data.common_passwords} rareHandle={linked.data.rare_handle} />
                   {linked.data.errors.length > 0 && <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-500">did not finish: {linked.data.errors.join("; ")}</Badge>}
                 </div>
                 {linked.data.candidates.length === 0 ? (

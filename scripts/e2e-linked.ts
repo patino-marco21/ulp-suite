@@ -8,6 +8,10 @@
  *   - a username whose password is shared by logins that use it on very different numbers of sites: the one that uses it on 12 sites is first and high, its
  *     look-alikes (another provider, a separator) are ONE entry with the others beside it, the one-site sharers are low and in name order, and a login that has
  *     only the same handle is low and last (a handle counts for nothing);
+ *   - a name of 12 characters or more that one address carries, on a login with six sites and no site or password given: it is one person, so the many-sites
+ *     rule does not hold its link at low and the weak password link on that address is medium; a name that three addresses carry is held back as before;
+ *   - a changed form of a password (the same word, other digits and capitals) finds a login the exact password does not, as a low candidate that does not name
+ *     the password, and a word that three people build passwords on finds nobody (the family query runs on a real ClickHouse with the text index);
  *   - a request of 10 logins, so the probes of three logins run together (12 queries at once) against a real ClickHouse;
  *   - an ordinary login is counted as before.
  *
@@ -53,6 +57,27 @@ const SMALL = [1, 2, 3].map(i => `solo${i}-${N}@mail.test`)
 const HANDLE_ONLY = `alice_w${N}@handle.test` // the same handle as her, nothing else
 const MARKED_SITE = BIG_SITES[0]
 
+// A rare name: a login on six sites (so the many-sites rule applies) whose name only one address carries; and the same shape with a name three addresses carry.
+const RARE = `quietheron_${N}`
+const RARE_PW = `HeronPw-${N}-x`
+const RARE_SITES = Array.from({ length: 6 }, (_, i) => `rare${i}-${N}.example.test`)
+const RARE_ADDRESS = `${RARE}@mail.test`
+const CROWD = `crowdhandle${N}`
+const CROWD_PW = `CrowdPw-${N}-x`
+const CROWD_SITES = Array.from({ length: 6 }, (_, i) => `crowd${i}-${N}.example.test`)
+const CROWD_ADDRESSES = [`${CROWD}@mail.test`, `${CROWD}@post.test`, `${CROWD}@gmail.test`]
+
+// A changed form of a password: the word is made of letters only, so the made-up number is a separate part of the password. One other person builds on it; three
+// other people build on the second word.
+const FAM = `famuser${N}`
+const FAM_SITE = `fam-${N}.example.test`
+const FAM_PW = `Kestrelwind${N}!`
+const FAM_OTHER = `fam.other${N}@mail.test`
+const FAM_OTHER_PW = `kestrelwind${N + 1}`
+const CROWD_FAM = `famcrowd${N}`
+const CROWD_FAM_PW = `Oakwinter${N}1`
+const CROWD_FAM_OTHERS = [1, 2, 3].map(i => ({ login: `oak${i}.person${N}@mail.test`, pw: `oakwinter${N}${i + 1}` }))
+
 const results: Array<{ ok: boolean; label: string }> = []
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 function check(label: string, ok: boolean, detail = ''): boolean {
@@ -84,7 +109,7 @@ async function waitFor<T>(label: string, fn: () => T | Promise<T>, timeoutMs: nu
   return null
 }
 
-interface Candidate { login: string; confidence: string; evidence: string; overlap: { sites: number; passwords: number; sharers: number; people: number }; reason: string; aliases?: string[] }
+interface Candidate { login: string; confidence: string; evidence: string; overlap: { sites: number; passwords: number; sharers: number; people: number; variants?: number }; reason: string; aliases?: string[] }
 interface AssociateAnswer { login: string; login_sites: string[]; candidates_total: number; candidates: Candidate[]; errors: string[] }
 interface CountedAnswer { success?: boolean; rows: number; sites: number; passwords: number }
 
@@ -175,6 +200,20 @@ async function main(): Promise<number> {
       ...BIG_ALIASES.map(l => row(ALICE_SITE, l, ALICE_PW)),
       ...SMALL.map(l => row(ALICE_SITE, l, ALICE_PW)),
       row('handle.test', HANDLE_ONLY, `Unrelated-${N}-pw`),
+      ...RARE_SITES.map(d => row(d, RARE, RARE_PW)),
+      row(`rare-mail-${N}.example.test`, RARE_ADDRESS, RARE_PW),
+      row(`rare-mail-${N}.example.test`, `rare.sharer1_${N}@mail.test`, RARE_PW),
+      row(`rare-mail-${N}.example.test`, `rare.sharer2_${N}@mail.test`, RARE_PW),
+      ...CROWD_SITES.map(d => row(d, CROWD, CROWD_PW)),
+      row(`crowd-mail-${N}.example.test`, CROWD_ADDRESSES[0], CROWD_PW),
+      row(`crowd-mail-${N}.example.test`, CROWD_ADDRESSES[1], `Other-${N}-a`),
+      row(`crowd-mail-${N}.example.test`, CROWD_ADDRESSES[2], `Other-${N}-b`),
+      row(`crowd-mail-${N}.example.test`, `crowd.sharer1_${N}@mail.test`, CROWD_PW),
+      row(`crowd-mail-${N}.example.test`, `crowd.sharer2_${N}@mail.test`, CROWD_PW),
+      row(FAM_SITE, FAM, FAM_PW),
+      row(`fam2-${N}.example.test`, FAM_OTHER, FAM_OTHER_PW),
+      row(FAM_SITE, CROWD_FAM, CROWD_FAM_PW),
+      ...CROWD_FAM_OTHERS.map(o => row(`fam3-${N}.example.test`, o.login, o.pw)),
       ...Array.from({ length: 10 }, (_, i) => row(`plain${i}-${N}.example.test`, `plain${i}_${N}`, `PlainPw${i}-${N}`)),
     ]
     chQuery(`INSERT INTO ulp.credentials (url, email, password, domain, source_file, breach_name) ${rows.join(' UNION ALL ')}`)
@@ -217,6 +256,23 @@ async function main(): Promise<number> {
     check('the first entry has sites she lacks (what the link adds): 12 in all', big.status === 200 && big.c.sites === 12, JSON.stringify(big.c))
     const marks = await asSession('POST', '/api/lookup/marks', { hosts: [MARKED_SITE, ALICE_SITE] })
     check('the marks route returns the mark of that site only', marks.json?.marks?.[MARKED_SITE]?.status === 'todo' && !(ALICE_SITE in (marks.json?.marks ?? {})), JSON.stringify(marks.json).slice(0, 160))
+
+    console.log('4b. A rare name is one person; a name several addresses carry is not')
+    const rare = await associate({ login: RARE, want: 'email' })
+    const rareCand = rare.answer?.candidates.find(c => c.login === RARE_ADDRESS)
+    check('a login on six sites with a name only one address carries: rare_handle is set and nothing is held back', rare.json?.results?.[0]?.rare_handle === true && rare.json?.results?.[0]?.held_low === 0, JSON.stringify([rare.json?.results?.[0]?.rare_handle, rare.json?.results?.[0]?.held_low]))
+    check('the address that carries the name and uses its password is medium (two signs), with the reason said', rareCand?.confidence === 'medium' && /^A name only 1 address carries \(\d+ characters\) and a password of the login in common: two signs that agree\.$/.test(rareCand?.reason ?? ''), JSON.stringify(rareCand))
+    const crowd = await associate({ login: CROWD, want: 'email' })
+    check('the same shape with a name three addresses carry is held back as before: not rare, links at low, the count says so', crowd.json?.results?.[0]?.rare_handle === false && (crowd.json?.results?.[0]?.held_low ?? 0) > 0 && crowd.answer?.candidates.every(c => c.confidence === 'low') === true, JSON.stringify([crowd.json?.results?.[0]?.rare_handle, crowd.json?.results?.[0]?.held_low]))
+    check('and neither answer had a failed step', (rare.answer?.errors.length ?? 1) === 0 && (crowd.answer?.errors.length ?? 1) === 0, JSON.stringify([rare.answer?.errors, crowd.answer?.errors]))
+
+    console.log('4c. A changed form of a password')
+    const fam = await associate({ login: FAM, want: 'email', site: FAM_SITE })
+    const famCand = fam.answer?.candidates.find(c => c.login === FAM_OTHER)
+    check('a login that only uses the same word with another number and case is found, as low, with the change said and the numbers in the overlap', famCand?.confidence === 'low' && famCand.overlap.variants === 1 && famCand.overlap.passwords === 0 && /changed form of a password of the login/.test(famCand.evidence), JSON.stringify(famCand))
+    check('no answer names the password or its word', !/kestrelwind/i.test(JSON.stringify(fam.json)), '')
+    const famCrowd = await associate({ login: CROWD_FAM, want: 'email', site: FAM_SITE })
+    check('a word three other people build passwords on finds nobody', (famCrowd.answer?.candidates.length ?? 1) === 0 && (famCrowd.answer?.errors.length ?? 1) === 0, JSON.stringify(famCrowd.answer?.candidates.map(c => c.login)))
 
     console.log('5. Ten logins in one request: the probes of three logins run together on a real ClickHouse')
     const items = [ALICE, NUM, ...Array.from({ length: 8 }, (_, i) => `plain${i}_${N}`)].map(l => ({ login: l, want: 'email', ...(l === ALICE ? { site: ALICE_SITE } : {}) }))

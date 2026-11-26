@@ -5,7 +5,9 @@ import {
   associateLogin,
   buildPasswordLookupSql,
   confidenceOf,
+  isRareHandle,
   overlapOf,
+  passwordCore,
   reasonFor,
   loginForms,
   loginMatch,
@@ -95,17 +97,17 @@ const ctx = (over: Partial<{ distinctive: boolean; anchored: boolean }> = {}) =>
 
 describe('overlapOf: what a candidate has in common with the login', () => {
   test('a candidate with no password link has no overlap, and its sharers count as unknown', () => {
-    expect(overlapOf(state({ observed: true, handleRows: 4 }))).toEqual({ sites: 0, passwords: 0, sharers: 99, people: 99 })
+    expect(overlapOf(state({ observed: true, handleRows: 4 }))).toEqual({ sites: 0, passwords: 0, sharers: 99, people: 99, variants: 0 })
   })
 
   test('the sites a shared password is used on, how many of the login\'s passwords it uses, and the fewest logins and different people that share one', () => {
-    expect(overlapOf(state({ pwGlobal: 44, pwGlobalSites: 105, pwPeople: 6, passwords: new Set(['p1']) }))).toEqual({ sites: 105, passwords: 1, sharers: 44, people: 6 })
-    expect(overlapOf(state({ pwSite: new Map([['a.test', 2]]), pwPeople: 2, passwords: new Set(['p1', 'p2']) }))).toEqual({ sites: 1, passwords: 2, sharers: 2, people: 2 })
+    expect(overlapOf(state({ pwGlobal: 44, pwGlobalSites: 105, pwPeople: 6, passwords: new Set(['p1']) }))).toEqual({ sites: 105, passwords: 1, sharers: 44, people: 6, variants: 0 })
+    expect(overlapOf(state({ pwSite: new Map([['a.test', 2]]), pwPeople: 2, passwords: new Set(['p1', 'p2']) }))).toEqual({ sites: 1, passwords: 2, sharers: 2, people: 2, variants: 0 })
   })
 
   test('the same site seen by two probes counts once; a handle address that uses an account password is a password link on its sites', () => {
     expect(overlapOf(state({ pwSite: new Map([['a.test', 3]]), pwSiteOther: new Map([['a.test', 5], ['b.test', 5]]), passwords: new Set(['p1']) })).sites).toBe(2)
-    expect(overlapOf(state({ tiedSites: new Set(['a.test', 'b.test']) }))).toEqual({ sites: 2, passwords: 1, sharers: 99, people: 99 })
+    expect(overlapOf(state({ tiedSites: new Set(['a.test', 'b.test']) }))).toEqual({ sites: 2, passwords: 1, sharers: 99, people: 99, variants: 0 })
   })
 })
 
@@ -686,7 +688,7 @@ describe('associateLogin: the order is the evidence, and one person is one entry
       ['d-main@mail.test', 'high'], ['b-second@mail.test', 'medium'], ['a-first@mail.test', 'low'], ['c-third@mail.test', 'low'], ['e-fifth@mail.test', 'low'],
     ])
     expect(r.candidates[0].evidence).toContain('on 105 site(s) (5 logins share it)')
-    expect(r.candidates[0].overlap).toEqual({ sites: 105, passwords: 1, sharers: 5, people: 5 })
+    expect(r.candidates[0].overlap).toEqual({ sites: 105, passwords: 1, sharers: 5, people: 5, variants: 0 })
   })
 
   test('the same name at another provider, with a separator or one letter off is listed once, with the others beside it', async () => {
@@ -763,5 +765,219 @@ describe('associateLogin: what was held back or left out is said', () => {
   test('a password that fewer logins use is not counted as left out', async () => {
     const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : tag === 's2' ? [email('main@mail.test', 3)] : []))
     expect((await associateLogin(item({ site: 'example-site.test' }), run)).commonPasswords).toBe(0)
+  })
+})
+
+describe('passwordCore: the word a password is built on', () => {
+  test('one run of six or more ASCII letters with digits or symbols around it has a core, in lower case', () => {
+    expect(passwordCore('Sommerwind2023!')).toBe('sommerwind')
+    expect(passwordCore('2019Kestrel')).toBe('kestrel')
+    expect(passwordCore('kestrel')).toBe('kestrel')
+  })
+
+  test('a password with two words, a short word or letters outside ASCII has none: there is no one word to follow', () => {
+    expect(passwordCore('Tr0ub4dor&3')).toBeNull()
+    expect(passwordCore('Kest12345')).toBeNull()
+    expect(passwordCore('Café12345')).toBeNull()
+    expect(passwordCore('Sup3rSecretPw')).toBeNull()
+    expect(passwordCore('1234567890')).toBeNull()
+  })
+})
+
+describe('associateLogin: a changed form of a password of the login', () => {
+  const BASE = 'Sommerwind2023!' // the word `sommerwind` with a number and a symbol: it has a core
+  const email = (e: string, sites: number) => ({ e, login_type: 'email', sites: String(sites) })
+  const own = [{ domain: 'example-site.test', password: BASE }]
+
+  test('after the exact probes, the passwords that have a core and are not common are probed for their changed forms, at most two, the rarest first', async () => {
+    const pws = ['Sommerwind2023!', 'Kestrelfinch77', 'Birkenholz#1', 'Wacholder_9']
+    const { run, calls } = runnerOf((tag, _sql, p) => {
+      if (tag === 'own') return pws.map(password => ({ domain: 'example-site.test', password }))
+      if (tag === 's2') return Array.from({ length: p.p === 'Birkenholz#1' ? 2 : p.p === 'Wacholder_9' ? 1 : 9 }, (_, i) => email(`x${i}@mail.test`, 1))
+      return []
+    })
+    await associateLogin(item({ site: 'example-site.test' }), run)
+    const fam = calls.filter(c => c.tag === 'family')
+    expect(fam.map(c => c.params.c).sort()).toEqual(['birkenholz', 'wacholder'])
+    expect(calls.findIndex(c => c.tag === 'family')).toBeGreaterThan(calls.map(c => c.tag).lastIndexOf('s2')) // after the exact answers, which say which are common
+  })
+
+  test('the word and the password are parameters, never part of the query text, and the query runs under the popularity cap', async () => {
+    const { run, calls } = runnerOf((tag) => (tag === 'own' ? own : []))
+    await associateLogin(item({ site: 'example-site.test' }), run)
+    const fam = calls.find(c => c.tag === 'family')!
+    expect(fam.params).toMatchObject({ c: 'sommerwind', p: BASE })
+    expect(fam.sql).not.toContain('sommerwind')
+    expect(fam.sql).not.toContain(BASE)
+    expect(fam.sql).toContain('hasToken(password, {c:String})')
+    expect(fam.sql).toContain('password != {p:String}')
+    expect(fam.sql).toContain('lower(email) != lower({n:String})')
+    expect(fam.sql).toContain(`max_rows_to_group_by = ${ASSOCIATE_LIMITS.popularityCap}`)
+  })
+
+  test('a password without a core, or one that 300 or more logins use, is not probed for changed forms', async () => {
+    const crowd = Array.from({ length: ASSOCIATE_LIMITS.popularityCap }, (_, i) => email(`user${i}@mail.test`, 1))
+    const common = runnerOf((tag) => (tag === 'own' ? own : tag === 's2' ? crowd : []))
+    await associateLogin(item({ site: 'example-site.test' }), common.run)
+    expect(common.calls.some(c => c.tag === 'family')).toBe(false)
+    const none = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : []))
+    await associateLogin(item({ site: 'example-site.test' }), none.run)
+    expect(none.calls.some(c => c.tag === 'family')).toBe(false)
+  })
+
+  test('a login that only uses a changed form of the password, in a family of two people or fewer, is a low candidate that says so and does not name the password', async () => {
+    const { run } = runnerOf((tag) => {
+      if (tag === 'own') return own
+      if (tag === 'family') return [email('mara.voss@mail.test', 2)]
+      return []
+    })
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates).toHaveLength(1)
+    const c = r.candidates[0]
+    expect(c).toMatchObject({ login: 'mara.voss@mail.test', confidence: 'low', overlap: { sites: 0, passwords: 0, variants: 1 } })
+    expect(c.evidence).toContain('changed form of a password of the login')
+    expect(c.reason).toMatch(/changed form of 1 of the login's passwords/)
+    expect(c.reason).toMatch(/stays low/)
+    expect(JSON.stringify(r)).not.toContain(BASE)
+    expect(JSON.stringify(r)).not.toContain('sommerwind')
+  })
+
+  test('a family of three people or more tells nothing: the word is shared by people who have nothing to do with each other', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? own : tag === 'family' ? [email('one.person@mail.test', 1), email('two.other@mail.test', 1), email('three.third@mail.test', 1)] : []))
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.candidates).toEqual([])
+  })
+
+  test('a changed form never raises a link: the level is the exact password\'s, and the evidence adds the changed form', async () => {
+    const both = runnerOf((tag) => {
+      if (tag === 'own') return own
+      if (tag === 's2') return [email('mara.voss@mail.test', 1), email('zed@mail.test', 1), email('yan@mail.test', 1)]
+      if (tag === 'family') return [email('mara.voss@mail.test', 2)]
+      return []
+    })
+    const withVariant = (await associateLogin(item({ site: 'example-site.test' }), both.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
+    const plain = runnerOf((tag) => (tag === 'own' ? own : tag === 's2' ? [email('mara.voss@mail.test', 1), email('zed@mail.test', 1), email('yan@mail.test', 1)] : []))
+    const without = (await associateLogin(item({ site: 'example-site.test' }), plain.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
+    expect(withVariant.confidence).toBe(without.confidence)
+    expect(withVariant.overlap).toMatchObject({ sites: without.overlap.sites, passwords: without.overlap.passwords, people: without.overlap.people, variants: 1 })
+    expect(withVariant.evidence).toContain('changed form of a password of the login')
+  })
+
+  test('a login of another kind than the one wanted is not a candidate through a changed form either', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? own : tag === 'family' ? [{ e: 'maravoss', login_type: 'username', sites: '1' }] : []))
+    expect((await associateLogin(item({ site: 'example-site.test' }), run)).candidates).toEqual([])
+  })
+
+  test('a failed family probe is reported by its kind and the rest of the answer stands', async () => {
+    const { run } = runnerOf((tag) => {
+      if (tag === 'own') return own
+      if (tag === 's2') return [email('mara.voss@mail.test', 4)]
+      if (tag === 'family') return new Error('Timeout exceeded: password = Sommerwind2023!')
+      return []
+    })
+    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(r.errors).toEqual(['variant: timed out'])
+    expect(r.candidates[0].login).toBe('mara.voss@mail.test')
+    expect(JSON.stringify(r)).not.toContain(BASE)
+  })
+
+  test('with an imported window a changed-form candidate qualifies only through a row added in the window', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: BASE, in_win: 1 }] : tag === 'family' ? [{ ...email('old.one@mail.test', 1), in_win: 0 }, { ...email('new.one@mail.test', 1), in_win: 1 }] : []))
+    const r = await associateLogin(item({ site: 'example-site.test' }), run, { range: WINDOW })
+    expect(r.candidates.map(c => c.login)).toEqual(['new.one@mail.test'])
+  })
+})
+
+describe('isRareHandle: a long name that almost no address carries', () => {
+  test('12 characters or more, carried by one or two addresses', () => {
+    expect(isRareHandle('mara_voss_1987', 1)).toBe(true)
+    expect(isRareHandle('mara_voss_1987', 2)).toBe(true)
+    expect(isRareHandle('maravoss1987', 2)).toBe(true) // exactly 12
+  })
+
+  test('a shorter name, a name three addresses or more carry, and a name no address carries are not rare', () => {
+    expect(isRareHandle('maravoss198', 1)).toBe(false) // 11
+    expect(isRareHandle('mara_voss_1987', 3)).toBe(false)
+    expect(isRareHandle('mara_voss_1987', 0)).toBe(false)
+  })
+})
+
+describe('confidenceOf: a rare handle with a password in common', () => {
+  const rare = { addresses: 1, length: 14 }
+  const crowd = (over: Partial<CandidateState>) => ({ ...newCandidateState(), observed: true, pwGlobal: 40, pwGlobalSites: 1, pwPeople: 30, passwords: new Set(['p1']), ...over })
+  const open = { distinctive: true, anchored: true }
+
+  test('a weak password link on the address that carries the name goes from low to medium: two signs that agree', () => {
+    expect(confidenceOf(crowd({}), open)).toBe('low')
+    expect(confidenceOf(crowd({}), { ...open, rareHandle: rare })).toBe('medium')
+  })
+
+  test('it needs the address that carries the name, a password in common and a known number of people', () => {
+    expect(confidenceOf(crowd({ observed: false }), { ...open, rareHandle: rare })).toBe('low')
+    expect(confidenceOf({ ...newCandidateState(), observed: true }, { ...open, rareHandle: rare })).toBe('low') // the name alone is a lead
+    expect(confidenceOf(crowd({ pwPeople: null }), { ...open, rareHandle: rare })).toBe('low')
+  })
+
+  test('it never makes a link high, and never lowers one', () => {
+    const medium = crowd({ pwGlobalSites: 3, pwPeople: 3 })
+    expect(confidenceOf(medium, open)).toBe('medium')
+    expect(confidenceOf(medium, { ...open, rareHandle: rare })).toBe('medium')
+    const high = crowd({ pwGlobalSites: 12, pwPeople: 3 })
+    expect(confidenceOf(high, { ...open, rareHandle: rare })).toBe('high')
+  })
+
+  test('a rare name is one person, so the many-sites rule does not hold its links at low', () => {
+    const strong = crowd({ pwGlobalSites: 12, pwPeople: 3 })
+    expect(confidenceOf(strong, { distinctive: false, anchored: false })).toBe('low')
+    expect(confidenceOf(strong, { distinctive: false, anchored: false, rareHandle: rare })).toBe('high')
+  })
+})
+
+describe('associateLogin: a rare name', () => {
+  const email = (e: string, sites: number) => ({ e, login_type: 'email', sites: String(sites) })
+  const domains = ['a.test', 'b.test', 'c.test', 'd.test', 'e.test', 'f.test'] // six sites: the many-sites rule applies unless the name is rare
+  const LONG = 'mara_voss_1987' // 14 characters
+  const lookup = (login: string, addresses: string[]) => runnerOf((tag) => {
+    if (tag === 'own') return domains.map(domain => ({ domain, password: PW }))
+    if (tag === 's2') return [email(`${login}@mail.test`, 12), email('other.one@mail.test', 1), email('other.two@mail.test', 1)]
+    if (tag === 'handle') return addresses.map(e => ({ e, domain: 'mail.test', rows: '1' }))
+    return []
+  })
+
+  test('a name of 12 characters or more that one address carries: the links of a login on many sites are not held back', async () => {
+    const { run } = lookup(LONG, [`${LONG}@mail.test`])
+    const r = await associateLogin(item({ login: LONG }), run)
+    expect(r.rareHandle).toBe(true)
+    expect(r.heldLow).toBe(0)
+    expect(r.candidates[0]).toMatchObject({ login: `${LONG}@mail.test`, confidence: 'high' })
+  })
+
+  test('the same login with a name three addresses carry, or a shorter name, is held back as before', async () => {
+    const three = await associateLogin(item({ login: LONG }), lookup(LONG, [`${LONG}@mail.test`, `${LONG}@gmail.test`, `${LONG}@post.test`]).run)
+    expect(three.rareHandle).toBe(false)
+    expect(three.heldLow).toBeGreaterThan(0)
+    const short = await associateLogin(item({ login: 'mara_voss' }), lookup('mara_voss', ['mara_voss@mail.test']).run)
+    expect(short.rareHandle).toBe(false)
+    expect(short.candidates[0].confidence).toBe('low')
+  })
+
+  test('the lift is said in the reason: the name and the password, two signs', async () => {
+    const { run } = runnerOf((tag) => {
+      if (tag === 'own') return [{ domain: 'example-site.test', password: PW }]
+      if (tag === 's2') return Array.from({ length: 30 }, (_, i) => email(i === 0 ? `${LONG}@mail.test` : `x${i}@mail.test`, 1))
+      if (tag === 'handle') return [{ e: `${LONG}@mail.test`, domain: 'mail.test', rows: '1' }]
+      return []
+    })
+    const r = await associateLogin(item({ login: LONG, site: 'example-site.test' }), run)
+    const c = r.candidates.find(x => x.login === `${LONG}@mail.test`)!
+    expect(c.confidence).toBe('medium')
+    expect(c.reason).toBe('A name only 1 address carries (14 characters) and a password of the login in common: two signs that agree.')
+  })
+
+  test('a rare name alone is still a lead: low, and it says it is the name only', async () => {
+    const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : tag === 'handle' ? [{ e: `${LONG}@mail.test`, domain: 'mail.test', rows: '1' }] : []))
+    const r = await associateLogin(item({ login: LONG, site: 'example-site.test' }), run)
+    expect(r.candidates[0]).toMatchObject({ login: `${LONG}@mail.test`, confidence: 'low' })
+    expect(r.candidates[0].reason).toMatch(/rare name.*nothing else in common/)
   })
 })

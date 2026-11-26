@@ -288,7 +288,7 @@ describe('confidence filter', () => {
 describe('linkedCsv', () => {
   const rows: LinkedRow[] = [
     result('alice_w', [
-      { login: 'alice@mail.test', confidence: 'high', evidence: 'same password, "quoted"', overlap: { sites: 12, passwords: 1, sharers: 4, people: 3 }, reason: '12 sites among 3 people' },
+      { login: 'alice@mail.test', confidence: 'high', evidence: 'same password, "quoted"', overlap: { sites: 12, passwords: 1, sharers: 4, people: 3, variants: 1 }, reason: '12 sites among 3 people' },
       { login: 'a.w@mail.test', confidence: 'low', evidence: 'handle alone' },
     ], { anchored: true }),
     result('=cmd|calc', []),
@@ -297,11 +297,11 @@ describe('linkedCsv', () => {
 
   test('one line per candidate, one line for a login with none, one for a failed login; the header first', () => {
     const lines = linkedCsv(rows, 'all').split('\n')
-    expect(lines[0]).toBe('login,want,anchored,too_common,candidate,confidence,evidence,error,sites,passwords,sharing_logins,people,reason')
+    expect(lines[0]).toBe('login,want,anchored,too_common,candidate,confidence,evidence,error,sites,passwords,sharing_logins,people,variants,reason')
     expect(lines).toHaveLength(5)
-    expect(lines[1]).toBe('"alice_w",email,true,false,"alice@mail.test",high,"same password, ""quoted""","",12,1,4,3,"12 sites among 3 people"')
-    expect(lines[2]).toBe('"alice_w",email,true,false,"a.w@mail.test",low,"handle alone","",,,,,""')
-    expect(lines[4]).toBe('"carol",,,,,,,"Lookup failed (500)",,,,,')
+    expect(lines[1]).toBe('"alice_w",email,true,false,"alice@mail.test",high,"same password, ""quoted""","",12,1,4,3,1,"12 sites among 3 people"')
+    expect(lines[2]).toBe('"alice_w",email,true,false,"a.w@mail.test",low,"handle alone","",,,,,,""')
+    expect(lines[4]).toBe('"carol",,,,,,,"Lookup failed (500)",,,,,,')
   })
 
   test('follows the confidence filter, and a login left with nothing still has its line', () => {
@@ -309,8 +309,8 @@ describe('linkedCsv', () => {
     const lines = linkedCsv(rows, 'high').split('\n')
     expect(lines).toHaveLength(4)
     expect(lines.filter(l => l.includes('a.w@mail.test'))).toHaveLength(0)
-    expect(lines[1]).toBe('"alice_w",email,true,false,"alice@mail.test",high,"same password, ""quoted""","",12,1,4,3,"12 sites among 3 people"')
-    expect(lines[2]).toBe(`"'=cmd|calc",email,false,false,"",,"","",,,,,""`)
+    expect(lines[1]).toBe('"alice_w",email,true,false,"alice@mail.test",high,"same password, ""quoted""","",12,1,4,3,1,"12 sites among 3 people"')
+    expect(lines[2]).toBe(`"'=cmd|calc",email,false,false,"",,"","",,,,,,""`)
   })
 
   test('a login that starts like a spreadsheet formula is guarded', () => {

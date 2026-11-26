@@ -11,7 +11,7 @@ export const CONFIDENCE_CLASS: Record<Confidence, string> = {
 export const CONFIDENCE_MEANING: Record<Confidence, string> = {
   high: "it uses a password of the login on ten or more sites, or two of its passwords, and few people use that password or it is on twice as many sites as people",
   medium: "it uses a password of the login on three or more sites, as many sites as people who use it, or a password almost nobody else uses",
-  low: "a weak hint: a few sites on a password that many people use, or only the same name",
+  low: "a weak hint: a few sites on a password that many people use, a changed form of a password, or only the same name",
 }
 
 export function ConfidenceBadge({ confidence, className = "" }: { confidence: Confidence; className?: string }) {
@@ -32,6 +32,7 @@ export function OverlapLine({ overlap, reason }: { overlap?: LinkedOverlap; reas
         Uses {overlap.passwords === 1 ? "a password" : `${overlap.passwords} passwords`} of the login on {s(overlap.sites, "site")}
         {overlap.sharers < 99 ? ` · ${s(overlap.sharers, "login")} use${overlap.sharers === 1 ? "s" : ""} it` : ""}
         {overlap.people < 99 && overlap.people < overlap.sharers ? `, ${s(overlap.people, "different person").replace("persons", "people")}` : ""}
+        {(overlap.variants ?? 0) > 0 ? ` · also a changed form of ${(overlap.variants ?? 0) === 1 ? "another password" : `${overlap.variants} passwords`}` : ""}
       </div>
       {reason && <div className="text-[11px] text-muted-foreground" title="Why it has this level">{reason}</div>}
     </>
@@ -39,15 +40,20 @@ export function OverlapLine({ overlap, reason }: { overlap?: LinkedOverlap; reas
 }
 
 /** What a lookup held back or left out, said in the open: links held at low by the many-sites rule, and passwords too common to say anything. */
-export function LookupNotes({ heldLow, commonPasswords }: { heldLow?: number; commonPasswords?: number }) {
+export function LookupNotes({ heldLow, commonPasswords, rareHandle }: { heldLow?: number; commonPasswords?: number; rareHandle?: boolean }) {
   const held = heldLow ?? 0
   const common = commonPasswords ?? 0
-  if (held === 0 && common === 0) return null
+  if (held === 0 && common === 0 && !rareHandle) return null
   return (
     <>
       {held > 0 && (
         <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-500" title="This login is on more than 5 sites, so it may be several people: every link stays low until a site or a password pins it. Use Link by this site on a site below.">
           {held} link{held === 1 ? "" : "s"} held at low: not pinned to a site
+        </Badge>
+      )}
+      {rareHandle && (
+        <Badge variant="outline" className="text-[10px] border-green-500/40 text-green-600" title="The name is 12 characters or more and one or two addresses carry it, so it is one person: the many-sites rule did not hold its links at low">
+          rare name
         </Badge>
       )}
       {common > 0 && (

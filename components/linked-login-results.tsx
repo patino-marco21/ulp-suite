@@ -97,9 +97,9 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
               {r.anchored ? ". Narrowed by the site or password given, so the matches are tighter." : ""}
             </div>
           )}
-          {((r.held_low ?? 0) > 0 || (r.common_passwords ?? 0) > 0) && (
+          {((r.held_low ?? 0) > 0 || (r.common_passwords ?? 0) > 0 || r.rare_handle) && (
             <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 border-b bg-muted/20">
-              <LookupNotes heldLow={r.held_low} commonPasswords={r.common_passwords} />
+              <LookupNotes heldLow={r.held_low} commonPasswords={r.common_passwords} rareHandle={r.rare_handle} />
             </div>
           )}
           {listed.map((c, i) => (

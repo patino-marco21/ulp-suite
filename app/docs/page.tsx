@@ -648,6 +648,7 @@ export default function DocsPage() {
       "too_common": false,     // true: the handle matches too many rows to attribute to one person
       "held_low": 0,           // entries held at low only because the login is on more than 5 sites and no site or password pinned it (they would be medium or high)
       "common_passwords": 0,   // passwords of the login that 300 or more logins use: they tell nothing and were left out
+      "rare_handle": false,    // true: the name is 12 characters or more and one or two addresses carry it, so it is one person and the many-sites rule did not hold its links at low
       "login_sites": ["example.com", "other.org"],
       "candidates_total": 1,
       "candidates": [
@@ -655,7 +656,7 @@ export default function DocsPage() {
           "login": "someone@mail.example",
           "confidence": "medium",
           "evidence": "same password as the username on example.com (2 logins share it)",
-          "overlap": { "sites": 3, "passwords": 1, "sharers": 2, "people": 1 },   // what it has in common with the login: the numbers the confidence is made of
+          "overlap": { "sites": 3, "passwords": 1, "sharers": 2, "people": 1, "variants": 0 },   // what it has in common with the login: the numbers the confidence is made of
           "reason": "A password only 1 person uses, on 3 sites; high needs 10 sites or two of the login's passwords.",   // the level in those numbers
           "aliases": ["someone@other.example"]                        // the same person written another way, listed here instead of apart (only when there are any)
         }
@@ -677,7 +678,7 @@ export default function DocsPage() {
                   </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <AlertCircle className="h-4 w-4 text-amber-500" />
-                    Confidence comes from the evidence only, the sites a candidate uses a password of the login on against how many different people use that password: high is 10 or more sites (or two of the login&apos;s passwords) with a password two people or fewer use, or on twice as many sites as people use it; medium is 3 or more sites with as many sites as people, or a password two people or fewer use; low is a weak hint (a few sites on a password that many people use, or only the same handle, which never raises a level and may be another person)
+                    Confidence comes from the evidence only, the sites a candidate uses a password of the login on against how many different people use that password: high is 10 or more sites (or two of the login&apos;s passwords) with a password two people or fewer use, or on twice as many sites as people use it; medium is 3 or more sites with as many sites as people, or a password two people or fewer use; low is a weak hint (a few sites on a password that many people use, or only the same handle, which never raises a level and may be another person). Two exceptions are measured: a name of 12 characters or more that one or two addresses carry is one person, so the many-sites rule does not hold its links at low (<code>rare_handle</code>) and a weak password link on the address that carries it is medium, never higher; and a login that only uses a changed form of the login&apos;s password (the same word with other digits or symbols, a word two people or fewer build passwords on) is listed as low with a note (<code>overlap.variants</code>), never above the level its exact passwords give
                   </div>
                 </div>
               </CardContent>

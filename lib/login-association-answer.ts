@@ -39,6 +39,7 @@ const toJson = (r: AssociateResult) => ({
   too_common: r.tooCommon,
   held_low: r.heldLow,
   common_passwords: r.commonPasswords,
+  rare_handle: r.rareHandle,
   login_sites: r.loginSites,
   candidates_total: r.candidatesTotal,
   candidates: r.candidates,
@@ -47,7 +48,7 @@ const toJson = (r: AssociateResult) => ({
 
 /**
  * Body: { login, site?, password?, want? } or { items: [...] } (up to 10 logins), and once at the top of either form imported_after / imported_before.
- * Answer: { success, count, results: [{ login, want, anchored, too_common, held_low, common_passwords, login_sites, candidates_total, candidates, errors }], imported_after?, imported_before? }.
+ * Answer: { success, count, results: [{ login, want, anchored, too_common, held_low, common_passwords, rare_handle, login_sites, candidates_total, candidates, errors }], imported_after?, imported_before? }.
  */
 export async function answerAssociate(body: unknown, run: QueryRunner = defaultRun): Promise<AnswerReply> {
   const top: Record<string, unknown> = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {}

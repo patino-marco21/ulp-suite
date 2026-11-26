@@ -51,6 +51,8 @@ export const ASSOCIATE_LIMITS = {
   maxPairs: 12,
   /** Passwords probed for cross-site reuse per login. */
   maxPasswords: 6,
+  /** Passwords whose changed forms are probed per login (each probe reads through the passwords that contain the same word, about 1.2 s). */
+  variantPasswords: 2,
   /** A handle seen on more sites than this is probably several people. */
   distinctiveSites: 5,
   /** Candidates returned per login (all are ranked, `candidatesTotal` says how many there were). */
@@ -97,6 +99,8 @@ export interface AssociateResult {
   heldLow: number
   /** Passwords of the login that 300 or more logins use: they tell nothing and were left out. */
   commonPasswords: number
+  /** The login's name is 12 characters or more and one or two addresses carry it: it is one person, so the many-sites rule did not hold its links back. */
+  rareHandle: boolean
   loginSites: string[]
   candidatesTotal: number
   candidates: Candidate[]
@@ -214,6 +218,17 @@ export function loginDiffers(login: string): string {
   return forms.length === 1 ? addressDiffers('n') : addressNotIn(forms.map((_, i) => formParam(i)))
 }
 
+/** One word of six or more letters with digits or symbols around it, in SQL (`match`) and here: the passwords whose changed forms can be followed. */
+const CORE_SHAPE = '^[^a-zA-Z]*[a-zA-Z]{6,}[^a-zA-Z]*$'
+
+/**
+ * The word a password is built on, in lower case: `Sommerwind2023!` and `sommerwind24` both have the core `sommerwind`. A password with two words, a short word or
+ * letters outside ASCII has none (null): there is no one word to follow, and a short word is shared by people who have nothing to do with each other.
+ */
+export function passwordCore(password: string): string | null {
+  return new RegExp(CORE_SHAPE).test(password) ? asciiLower(password.replace(/[^a-zA-Z]/g, '')) : null
+}
+
 // What each probed candidate has accumulated.
 export interface CandidateState {
   /** An address with the handle as its local part exists in the table. */
@@ -231,6 +246,12 @@ export interface CandidateState {
   pwGlobalSites: number
   /** The fewest different people (the same name written several ways counted once) among the logins that share a password that linked this candidate. Null when none did. */
   pwPeople: number | null
+  /** The passwords of the login whose changed form (the same word with other digits, symbols or capitals) this candidate uses, in a family of two people or fewer. */
+  variants: Set<string>
+  /** The fewest different people among the logins of those families. Null when there is none. */
+  variantPeople: number | null
+  /** The most sites the candidate uses such a changed form on. */
+  variantSites: number
   /** Sign-in hosts that imply this address. */
   provider: Set<string>
   /** The passwords whose sharing linked this candidate (S1, S2): a shared letter run that is part of one of them is not a second sign. */
@@ -240,7 +261,7 @@ export interface CandidateState {
 }
 
 export function newCandidateState(): CandidateState {
-  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, pwPeople: null, provider: new Set(), passwords: new Set() }
+  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, pwPeople: null, variants: new Set(), variantPeople: null, variantSites: 0, provider: new Set(), passwords: new Set() }
 }
 
 /** The different people among the logins of the rows of a probe (`e` is the login). */
@@ -258,13 +279,37 @@ export interface Overlap {
   sharers: number
   /** The same logins counted as different people: one person's look-alike addresses share the password because it is theirs, so they are counted once (99 when not known). */
   people: number
+  /** How many of the login's passwords the candidate uses a changed form of. A lead beside the same password: it finds logins the exact password does not, and it never raises a level. */
+  variants: number
 }
 
 export function overlapOf(c: CandidateState): Overlap {
   const sites = Math.max(c.pwGlobalSites, new Set([...c.pwSite.keys(), ...c.pwSiteOther.keys(), ...c.tiedSites]).size)
   const passwords = Math.max(c.passwords.size, c.tiedSites.size > 0 ? 1 : 0)
   const sharers = Math.min(minOf(c.pwSite), minOf(c.pwSiteOther), c.pwGlobal ?? 99)
-  return { sites, passwords, sharers, people: c.pwPeople ?? 99 }
+  return { sites, passwords, sharers, people: c.pwPeople ?? 99, variants: c.variants.size }
+}
+
+/**
+ * A rare name (measured 2026-11-26 on 218 usernames that an address carries): of the names of 12 characters or more that one or two addresses carry, the address
+ * uses a password few people use in 25 of 31 lookups when the login is on 5 sites or fewer, and 17 of 25 share a password when it is on more; of the names under 8
+ * characters, 1 of 18 do. A longer, rarer name is one person.
+ */
+export const RARE_HANDLE = { maxAddresses: 2, minLength: 12 } as const
+
+/** The name is carried by one or two addresses in the whole table and is 12 characters or more. */
+export function isRareHandle(handle: string, addresses: number): boolean {
+  return addresses >= 1 && addresses <= RARE_HANDLE.maxAddresses && handle.length >= RARE_HANDLE.minLength
+}
+
+/** What `confidenceOf` knows about the lookup besides the candidate. */
+export interface ConfidenceContext {
+  /** The login is on few enough sites to be one person. */
+  distinctive: boolean
+  /** The login is pinned to a site or a password. */
+  anchored: boolean
+  /** The login's name is rare (`isRareHandle`): the addresses that carry it and its length. Set only for an e-mail answer to a name. */
+  rareHandle?: { addresses: number; length: number } | null
 }
 
 /** The thresholds of `confidenceOf`. */
@@ -287,18 +332,22 @@ export const CONFIDENCE_RULES = {
  * so the link stands on its own; a password many people use needs many sites before it says anything (a candidate on 105 sites among 29 people is high, one on
  * 9 sites among 60 is not). Two different passwords in common count like ten sites. A password almost nobody else uses is a medium sign on one site, never a
  * high one (one site and one login is thin). A handle, a sign-in at a mail provider or a likeness of names counts for nothing, and a candidate whose sharers are
- * not known is low. A login that is on many sites and was not pinned to one (no site, no password given) may be several people, so its links stay low.
+ * not known is low. A login that is on many sites and was not pinned to one (no site, no password given) may be several people, so its links stay low, unless its
+ * name is rare. A rare name (12 characters or more, one or two addresses carry it) lifts a low link on the address that carries it to medium, never further.
  */
-export function confidenceOf(c: CandidateState, ctx: { distinctive: boolean; anchored: boolean }): Confidence {
+export function confidenceOf(c: CandidateState, ctx: ConfidenceContext): Confidence {
   const o = overlapOf(c)
   const R = CONFIDENCE_RULES
   if (o.passwords === 0) return 'low'
-  if (!ctx.anchored && !ctx.distinctive) return 'low'
+  // A rare name is one person, which is what the many-sites rule is unsure of.
+  if (!ctx.anchored && !ctx.distinctive && !ctx.rareHandle) return 'low'
   const rare = o.people <= R.rarePeople
   const strong = o.passwords >= 2 || o.sites >= R.highSites
   if (strong && (rare || o.sites >= R.highSitesPerPerson * o.people)) return 'high'
   const some = o.passwords >= 2 || o.sites >= R.mediumSites
   if (rare || (some && o.sites >= R.mediumSitesPerPerson * o.people)) return 'medium'
+  // Two signs that agree: the address that carries a rare name also uses a password of the login (and how many people use it is known). Never more than medium.
+  if (ctx.rareHandle && c.observed && o.people < 99) return 'medium'
   return 'low'
 }
 
@@ -308,12 +357,21 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-
  * The level of a candidate in the numbers it is made of, as a sentence (the way Splink breaks a match weight into its parts, and SpyCloud names the attribute a
  * link stands on): what it stands on when it is medium or high, what it lacks when it is low, and what it would be when only the many-sites rule holds it down.
  */
-export function reasonFor(c: CandidateState, ctx: { distinctive: boolean; anchored: boolean }): string {
+export function reasonFor(c: CandidateState, ctx: ConfidenceContext): string {
   const o = overlapOf(c)
   const R = CONFIDENCE_RULES
+  if (o.passwords === 0 && o.variants > 0) {
+    const people = c.variantPeople ?? 99
+    return `A changed form of ${o.variants} of the login's passwords, on a word only ${people === 1 ? '1 person builds' : `${people} people build`} passwords on, on ${count(c.variantSites, 'site', 'sites')}: weaker than the same password, so it stays low.`
+  }
+  const name = ctx.rareHandle
+  if (o.passwords === 0 && name && c.observed) return `A rare name (only ${name.addresses === 1 ? '1 address carries it' : `${name.addresses} addresses carry it`}, ${name.length} characters), but nothing else in common: a lead, not evidence.`
   if (o.passwords === 0) return 'Nothing in common but the handle or a sign-in, which is not evidence.'
   const level = confidenceOf(c, ctx)
-  const open = confidenceOf(c, { anchored: true, distinctive: true })
+  const open = confidenceOf(c, { anchored: true, distinctive: true, rareHandle: name })
+  if (name && level === 'medium' && confidenceOf(c, { ...ctx, rareHandle: null }) === 'low') {
+    return `A name only ${name.addresses === 1 ? '1 address carries' : `${name.addresses} addresses carry`} (${name.length} characters) and ${o.passwords === 1 ? 'a password' : `${o.passwords} passwords`} of the login in common: two signs that agree.`
+  }
   if (level === 'low' && open !== 'low') return `Held at low (would be ${open}): the login is on more than ${ASSOCIATE_LIMITS.distinctiveSites} sites and was not pinned to a site or a password.`
   if (o.people >= 99) return 'How many people use the password is not known.'
   const sites = count(o.sites, 'site', 'sites')
@@ -346,6 +404,7 @@ function evidenceOf(c: CandidateState, anchorSite: string | undefined, anchored:
     const [s, n] = best(c.pwSiteOther)
     out.push(`same password as the username's row on ${s} (${n} logins share it); that row may be another person`)
   }
+  if (c.variants.size > 0) out.push(`uses a changed form of a password of the login (a word only ${c.variantPeople === 1 ? '1 person builds' : `${c.variantPeople ?? 99} people build`} passwords on)`)
   if (c.observed && c.tiedSites.size > 0) out.push("uses the handle and one of the account's passwords")
   else if (c.observed) out.push(`same handle only (${c.handleRows} rows, ${c.handleSites.size} sites; may be another person)`)
   if (c.provider.size > 0) out.push(`username signs in at ${[...c.provider].sort().join(', ')}${c.observed ? '' : ' (address not seen in table)'}`)
@@ -424,7 +483,7 @@ export async function associateLogin(
     }
   }
 
-  const result: AssociateResult = { login: n, want, anchored: false, tooCommon: false, heldLow: 0, commonPasswords: 0, loginSites: [], candidatesTotal: 0, candidates: [], errors }
+  const result: AssociateResult = { login: n, want, anchored: false, tooCommon: false, heldLow: 0, commonPasswords: 0, rareHandle: false, loginSites: [], candidatesTotal: 0, candidates: [], errors }
 
   // 1. the login's own rows: its sites and passwords
   // (With a window the query also says which groups have a row in it; nothing is filtered: the whole table identifies the account.)
@@ -531,6 +590,39 @@ export async function associateLogin(
     }
   })
 
+  // 3b. Changed forms: the same word with other digits, symbols or capitals. Only the login's passwords that have a word and that fewer than 300 logins use exactly are
+  // followed (the exact answers say which), the rarest first, and only a word that two people or fewer build passwords on counts (measured 2026-11-26: a family of three
+  // or more people reached logins that look like the login 2% of the time, a family of one or two people 40%). It finds logins and never raises a level.
+  const exact = answers.slice(s1.length)
+  const famPws = basisPws
+    .map((p, i) => ({ p, core: passwordCore(p), n: exact[i].rows === null ? null : exact[i].rows.length }))
+    .filter((x): x is { p: string; core: string; n: number } => x.core !== null && x.n !== null && x.n < L.popularityCap)
+    .sort((a, b) => a.n - b.n || a.p.localeCompare(b.p))
+    .slice(0, L.variantPasswords)
+  const famAnswers = await Promise.all(famPws.map(x => limit(async () => {
+    const sink: string[] = []
+    const rows = await attempt('variant', 'family', `SELECT lower(email) AS e, login_type, uniqExact(domain) AS sites${inWin} FROM ulp.credentials
+      WHERE hasToken(password, {c:String}) AND match(password, '${CORE_SHAPE}') AND lower(replaceRegexpAll(password, '[^a-zA-Z]', '')) = {c:String}
+        AND password != {p:String} AND ${notSelf}
+      GROUP BY e, login_type ${SET_POP}`, { ...self, c: x.core, p: x.p, ...winParams }, sink)
+    return { rows, sink }
+  })))
+  for (const a of famAnswers) errors.push(...a.sink)
+  famAnswers.forEach(({ rows }, i) => {
+    if (rows === null || rows.length >= L.popularityCap) return
+    const people = peopleIn(rows)
+    if (people > CONFIDENCE_RULES.rarePeople) return
+    for (const r of rows) {
+      if (str(r.login_type) !== want || !qualifies(r)) continue
+      const c = cand(str(r.e))
+      c.inWindow = true
+      c.variants.add(famPws[i].p)
+      c.variantPeople = Math.min(c.variantPeople ?? Number.MAX_SAFE_INTEGER, people)
+      c.variantSites = Math.max(c.variantSites, Number(r.sites) || 0)
+    }
+  })
+
+  let rareHandle: { addresses: number; length: number } | null = null
   // 4. S3 and S4 only make sense for an e-mail answer to a handle. S3 prunes with the login's words: with none to prune by it would read the whole table.
   if (want === 'email' && !n.includes('@')) {
     const h = tc.sql === '1' ? null : await attempt('handle', 'handle', `SELECT lower(email) AS e, domain, count() AS rows${inWin} FROM ulp.credentials
@@ -539,6 +631,8 @@ export async function associateLogin(
       GROUP BY e, domain ORDER BY rows DESC LIMIT ${L.maxGroups} ${SET_OWN}`, { ...base, ...winParams })
     if (h !== null) {
       if (h.length >= L.maxGroups) result.tooCommon = true
+      // How many addresses carry the name, counted over the whole table, window or not (a narrow window must not make a common name look rare).
+      else if (isRareHandle(handle, new Set(h.map(r => str(r.e))).size)) rareHandle = { addresses: new Set(h.map(r => str(r.e))).size, length: handle.length }
       // An address is a candidate when one of its rows is in the window; once it is, all of its rows describe it.
       const admitted = new Set(h.filter(qualifies).map(r => str(r.e)))
       for (const r of h) {
@@ -574,7 +668,8 @@ export async function associateLogin(
   }
 
   const order = { high: 0, medium: 1, low: 2 }
-  const ctx = { distinctive, anchored }
+  const ctx: ConfidenceContext = { distinctive, anchored, rareHandle }
+  result.rareHandle = rareHandle !== null
   // Best evidence first: the level, then the sites the candidate uses a password of the login on, then how many of the login's passwords it uses, then the
   // password fewer people use. Nothing about a handle is read.
   const ranked = [...cands.entries()]
@@ -584,6 +679,7 @@ export async function associateLogin(
       order[a.confidence] - order[b.confidence] ||
       b.overlap.sites - a.overlap.sites ||
       b.overlap.passwords - a.overlap.passwords ||
+      b.overlap.variants - a.overlap.variants ||
       a.overlap.people - b.overlap.people ||
       a.overlap.sharers - b.overlap.sharers ||
       b.c.tiedSites.size - a.c.tiedSites.size ||
@@ -592,7 +688,7 @@ export async function associateLogin(
   // One entry per person: a login that is the same name at another provider, with a separator or a number at the end follows the best of them.
   const groups = groupLogins(ranked)
   result.candidatesTotal = groups.length
-  const pinned = { distinctive: true, anchored: true }
+  const pinned: ConfidenceContext = { distinctive: true, anchored: true, rareHandle }
   result.heldLow = groups.filter(({ lead }) => lead.confidence === 'low' && confidenceOf(lead.c, pinned) !== 'low').length
   result.candidates = groups.slice(0, L.maxCandidates).map(({ lead, others }) => ({
     login: lead.login,
