@@ -9,8 +9,7 @@
  * The imported window does not apply: everything here is all-time.
  */
 
-import { addressEquals } from '@/lib/address-lookup'
-import { SET, capped, tokenClause, type QueryRunner } from '@/lib/login-association'
+import { SET, capped, loginMatch, type QueryRunner } from '@/lib/login-association'
 
 type Row = Record<string, unknown>
 type Query = { sql: string; params: Record<string, unknown> }
@@ -60,12 +59,12 @@ export interface CountedLogin {
 }
 
 export function buildCountedLoginSql(login: string): Query {
-  const tc = tokenClause(login)
+  const match = loginMatch(login)
   return {
     sql: `/* counted:login */ SELECT domain, password, count() AS rows, min(imported_at) AS first_at, max(imported_at) AS last_at, any(login_type) AS login_type
-      FROM ulp.credentials WHERE ${tc.sql} AND ${addressEquals('n')}
+      FROM ulp.credentials WHERE ${match.sql}
       GROUP BY domain, password LIMIT ${COUNTED_LIMITS.maxGroups} ${capped(COUNTED_LIMITS.maxGroups)}`,
-    params: { n: login, ...tc.params },
+    params: match.params,
   }
 }
 

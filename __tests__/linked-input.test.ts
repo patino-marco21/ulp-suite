@@ -4,7 +4,7 @@ import {
   LINKED_MAX_LOGIN_LENGTH, LINKED_MAX_PER_LIST, LINKED_MIN_EVIDENCE_PASSWORD, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LENGTH, PASSWORD_MAX_LIMIT,
   accountPasswordFor, autoWant, buildAssociateBody, buildPasswordBody, classifyLogin, cleanPhone, cleanSite, clampLimit, confidenceCounts,
   describeKinds, filterCandidates, findLinkedTarget, formatDay, keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList,
-  passwordCounts, remainingEntries, rowMatches, splitChunks, summarizeRun,
+  passwordCounts, remainingEntries, rowMatches, splitChunks, splitHints, summarizeRun,
   type AssociateResultJson, type LinkedRow, type LoginEntry,
 } from '@/lib/linked-input'
 
@@ -356,5 +356,28 @@ describe('rowMatches and summarizeRun', () => {
   test('the run in numbers: answered with links, answered with none, failed', () => {
     expect(summarizeRun(rows)).toEqual({ answered: 3, withLinks: 2, none: 1, failed: 1 })
     expect(summarizeRun([])).toEqual({ answered: 0, withLinks: 0, none: 0, failed: 0 })
+  })
+})
+
+describe('splitHints: the weak hints go behind a button only when there is something stronger to show', () => {
+  const c = (login: string, confidence: 'high' | 'medium' | 'low') => ({ login, confidence, evidence: 'e' })
+
+  test('high and medium are shown, low ones are the weak hints, each keeping its order', () => {
+    const r = splitHints([c('a', 'high'), c('b', 'low'), c('c', 'medium'), c('d', 'low')])
+    expect(r.strong.map(x => x.login)).toEqual(['a', 'c'])
+    expect(r.weak.map(x => x.login)).toEqual(['b', 'd'])
+    expect(r.collapsed).toBe(true)
+  })
+
+  test('with only weak hints they are all there is: shown, not folded away', () => {
+    const r = splitHints([c('a', 'low'), c('b', 'low')])
+    expect(r.strong).toEqual([])
+    expect(r.weak).toHaveLength(2)
+    expect(r.collapsed).toBe(false)
+  })
+
+  test('nothing weak, or nothing at all, folds nothing', () => {
+    expect(splitHints([c('a', 'high')])).toEqual({ strong: [c('a', 'high')], weak: [], collapsed: false })
+    expect(splitHints([])).toEqual({ strong: [], weak: [], collapsed: false })
   })
 })

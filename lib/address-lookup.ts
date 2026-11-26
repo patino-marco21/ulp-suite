@@ -38,6 +38,11 @@ export function addressDiffers(param: string): string {
   return `${ADDRESS_INDEX_EXPR} != lower({${param}:String})`
 }
 
+/** `lower(email) NOT IN (lower({a:String}), lower({b:String}), ...)`: any login that is none of these. */
+export function addressNotIn(params: string[]): string {
+  return `${ADDRESS_INDEX_EXPR} NOT IN (${params.map(p => `lower({${p}:String})`).join(', ')})`
+}
+
 /** `lower(email) IN (lower({a:String}), lower({b:String}), ...)` for a list of parameter names. */
 export function addressIn(params: string[]): string {
   return `${ADDRESS_INDEX_EXPR} IN (${params.map(p => `lower({${p}:String})`).join(', ')})`

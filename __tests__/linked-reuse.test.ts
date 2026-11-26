@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { ASSOCIATE_LIMITS } from '@/lib/login-association'
-import { REUSE_LIMITS, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
+import { REUSE_LIMITS, addedSites, linkedLevelOf, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
 import type { AssociateResultJson, CountedLoginJson, CountedPasswordJson } from '@/lib/linked-input'
 
 const pw = (password: string, sites: number, rows = sites): CountedPasswordJson => ({ password, sites, rows, domains: ['a.test'] })
@@ -123,5 +123,45 @@ describe('overviewHeadline', () => {
     ]).reuse).toBe('2 other logins share its passwords')
     expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: false, sharers: [bob] }]).reuse).toBe('1 other login shares its passwords')
     expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: true, sharers: [bob] }]).reuse).toBe('at least 1 other login shares its passwords')
+  })
+})
+
+describe('addedSites: what a linked login shows that the login did not', () => {
+  test('the sites of the linked login the login lacks, in the order given, each once, ignoring ASCII case and empty names', () => {
+    expect(addedSites(['a.test', 'B.test'], ['b.test', 'c.test', 'C.TEST', '', 'd.test'])).toEqual(['c.test', 'd.test'])
+  })
+
+  test('nothing new, or nothing known, adds nothing', () => {
+    expect(addedSites(['a.test'], ['a.test'])).toEqual([])
+    expect(addedSites([], [])).toEqual([])
+    expect(addedSites([], ['a.test'])).toEqual(['a.test'])
+  })
+})
+
+describe('overviewHeadline: what linking adds', () => {
+  const linked = (n: number): AssociateResultJson => ({
+    login: 'alice_w', want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: n, errors: [],
+    candidates: Array.from({ length: n }, (_, i) => ({ login: `c${i}@x.test`, confidence: 'high' as const, evidence: '' })),
+  })
+
+  test('the linked line says how many sites the links add, when they add any', () => {
+    expect(overviewHeadline(null, linked(2), null, 4).linked).toBe('2 linked logins, 2 high, adds 4 sites')
+    expect(overviewHeadline(null, linked(1), null, 1).linked).toBe('1 linked login, 1 high, adds 1 site')
+  })
+
+  test('no sites to add, or not known yet, leaves the line as it was', () => {
+    expect(overviewHeadline(null, linked(2), null, 0).linked).toBe('2 linked logins, 2 high')
+    expect(overviewHeadline(null, linked(2), null, null).linked).toBe('2 linked logins, 2 high')
+    expect(overviewHeadline(null, linked(2), null).linked).toBe('2 linked logins, 2 high')
+  })
+})
+
+describe('linkedLevelOf: a login that both sections name carries its confidence', () => {
+  const cands = [{ login: 'Bob@Mail.test', confidence: 'medium' as const, evidence: '' }, { login: 'zed', confidence: 'low' as const, evidence: '' }]
+  test('looks the login up ignoring ASCII case, and says nothing for one that is not a candidate', () => {
+    expect(linkedLevelOf(cands, 'bob@mail.test')).toBe('medium')
+    expect(linkedLevelOf(cands, 'ZED')).toBe('low')
+    expect(linkedLevelOf(cands, 'carol')).toBeNull()
+    expect(linkedLevelOf([], 'bob@mail.test')).toBeNull()
   })
 })

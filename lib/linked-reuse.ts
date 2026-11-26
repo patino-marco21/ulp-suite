@@ -8,7 +8,10 @@
  */
 
 import { csvCell } from '@/lib/csv-safe'
-import { formatDay, loginKey, type AssociateResultJson, type CountedLoginJson, type CountedPasswordJson, type PasswordRowJson } from '@/lib/linked-input'
+import {
+  formatDay, loginKey,
+  type AssociateResultJson, type Confidence, type CountedLoginJson, type CountedPasswordJson, type LinkedCandidate, type PasswordRowJson,
+} from '@/lib/linked-input'
 
 export const REUSE_LIMITS = {
   /** Passwords of one login checked for sharers (the ones used on the most sites first). */
@@ -50,6 +53,25 @@ export function summarizeReuse(login: string, password: string, rows: PasswordRo
     tooMany: hasMore || partial,
     sharers: rows.filter(r => loginKey(r.login) !== me).map(r => ({ login: r.login, loginType: r.login_type, sites: r.sites })),
   }
+}
+
+/** The sites of a linked login that the login itself lacks: what the link adds to what is known. Compared ignoring ASCII case; empty names are no site. */
+export function addedSites(mine: string[], theirs: string[]): string[] {
+  const known = new Set(mine.map(loginKey))
+  const out: string[] = []
+  for (const site of theirs) {
+    const key = loginKey(site)
+    if (key === '' || known.has(key)) continue
+    known.add(key)
+    out.push(site)
+  }
+  return out
+}
+
+/** The confidence a login has among the candidates, or null when it is not one: the reuse list shows it beside a sharer that is also linked. */
+export function linkedLevelOf(candidates: LinkedCandidate[], login: string): Confidence | null {
+  const key = loginKey(login)
+  return candidates.find(c => loginKey(c.login) === key)?.confidence ?? null
 }
 
 const CSV_HEADER = 'group,section,item,value,detail'
@@ -104,7 +126,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
  * The overview in one line per section, for the strip above the cards: a number you can read before scrolling. A section that is not loaded (or failed) is null,
  * so the strip never says "none" about something that was not checked.
  */
-export function overviewHeadline(counted: CountedLoginJson | null, linked: AssociateResultJson | null, reuse: ReuseGroup[] | null): OverviewHeadline {
+export function overviewHeadline(
+  counted: CountedLoginJson | null,
+  linked: AssociateResultJson | null,
+  reuse: ReuseGroup[] | null,
+  /** How many sites the medium and high links add to what the login has; null while they are not counted. */
+  added: number | null = null,
+): OverviewHeadline {
   let exposure: string | null = null
   if (counted) {
     const atLeast = counted.capped ? 'at least ' : ''
@@ -119,7 +147,7 @@ export function overviewHeadline(counted: CountedLoginJson | null, linked: Assoc
     else if (linked.candidates_total === 0) linkedLine = 'No linked login found'
     else {
       const high = linked.candidates.filter(c => c.confidence === 'high').length
-      linkedLine = `${plural(linked.candidates_total, 'linked login')}${high > 0 ? `, ${high} high` : ''}`
+      linkedLine = `${plural(linked.candidates_total, 'linked login')}${high > 0 ? `, ${high} high` : ''}${added ? `, adds ${plural(added, 'site')}` : ''}`
     }
   }
 

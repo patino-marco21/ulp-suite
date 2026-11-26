@@ -35,6 +35,8 @@ export interface LinkedCandidate {
   login: string
   confidence: Confidence
   evidence: string
+  /** The letters its handle shares with the login, when a password link is corroborated by them. */
+  corroboration?: string
 }
 
 /** One answer of POST /api/lookup/associate (snake_case, as the route writes it). */
@@ -348,6 +350,16 @@ export function remainingEntries(entries: LoginEntry[], rows: LinkedRow[]): Logi
 
 export function filterCandidates(candidates: LinkedCandidate[], filter: ConfidenceFilter): LinkedCandidate[] {
   return filter === 'all' ? candidates : candidates.filter(c => c.confidence === filter)
+}
+
+/**
+ * The candidates of one answer split for display: high and medium are shown, low ones are weak hints. The weak hints are folded behind a button only when
+ * something stronger is shown (`collapsed`); when there is nothing else they are the answer and stay in view.
+ */
+export function splitHints(candidates: LinkedCandidate[]): { strong: LinkedCandidate[]; weak: LinkedCandidate[]; collapsed: boolean } {
+  const strong = candidates.filter(c => c.confidence !== 'low')
+  const weak = candidates.filter(c => c.confidence === 'low')
+  return { strong, weak, collapsed: strong.length > 0 && weak.length > 0 }
 }
 
 /** Candidates of every answered login, by confidence (a failed login has none). */

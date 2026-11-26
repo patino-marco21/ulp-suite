@@ -27,6 +27,12 @@ describe('buildCountedLoginSql', () => {
     expect(params).toMatchObject({ n: 'alice_w', t0: 'alice', t1: 'w' })
   })
 
+  test('a phone number is counted in every form it is stored in', () => {
+    const { sql, params } = buildCountedLoginSql('+15550100777')
+    expect(sql).toContain('lower(email) IN (lower({n:String}), lower({n1:String}), lower({n2:String}))')
+    expect(params).toMatchObject({ n: '+15550100777', n1: '15550100777', n2: '0015550100777' })
+  })
+
   test('the login is a parameter, never part of the SQL text', () => {
     const { sql } = buildCountedLoginSql("x'; DROP TABLE y; --")
     expect(sql).not.toContain('DROP TABLE')

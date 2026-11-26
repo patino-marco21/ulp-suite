@@ -26,7 +26,8 @@
  * logins, a handle on many addresses) keep counting the whole table, so a narrow window cannot make a common password or handle look rare. A window
  * that covers everything therefore gives exactly the unwindowed answer (the live test pins it).
  */
-import { addressEquals } from '@/lib/address-lookup'
+import pLimit from 'p-limit'
+import { addressDiffers, addressEquals, addressIn, addressNotIn } from '@/lib/address-lookup'
 import { isConnectionError } from '@/lib/clickhouse-migration-safety'
 import { hasImportedRange, importedRangePlain, parseImportedRange, type ImportedRange } from '@/lib/imported-range'
 
@@ -59,6 +60,8 @@ export const ASSOCIATE_LIMITS = {
   maxAnchorGroups: 50,
   /** Wall-clock budget for one login; queries after it are skipped and the answer says so. */
   itemBudgetMs: 40_000,
+  /** S1 and S2 probes of one login that run at the same time (a request runs three logins at once). */
+  probesAtOnce: 4,
 } as const
 
 export interface AssociateItem {
@@ -74,6 +77,8 @@ export interface Candidate {
   login: string
   confidence: Confidence
   evidence: string
+  /** Only when the password link is corroborated: the letters the candidate's handle shares with the login (see `sharedLetters`). */
+  corroboration?: string
 }
 
 export interface AssociateResult {
@@ -94,6 +99,42 @@ type Row = Record<string, unknown>
 export type QueryRunner = (sql: string, params: Record<string, unknown>) => Promise<Row[]>
 
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase())
+
+/** The handle of a login: what comes before the `@` of an address, the whole login otherwise; ASCII-lowercased. */
+const handleOf = (login: string) => {
+  const l = asciiLower(login)
+  const at = l.indexOf('@')
+  return at > 0 ? l.slice(0, at) : l
+}
+/** Words longer than this are cut before comparing: a handle word of that length is not a name, and the comparison costs the product of the lengths. */
+const MAX_WORD = 32
+
+/**
+ * The longest run of four or more letters (a to z, case folded) found inside a letter word of both handles, or '' when there is none. A handle is the part
+ * of a login before its `@`; every character that is not a letter ends a word, so digits and separators never join two words into one run. Two logins that
+ * share such a run were very likely written by the same person (a real pair does it often, an unrelated pair about 0.2% of the time); not sharing one
+ * says nothing, because a person's user name and e-mail often differ.
+ */
+export function sharedLetters(a: string, b: string): string {
+  const wa = (handleOf(a).match(/[a-z]+/g) ?? []).map(w => w.slice(0, MAX_WORD))
+  const wb = (handleOf(b).match(/[a-z]+/g) ?? []).map(w => w.slice(0, MAX_WORD))
+  let best = ''
+  for (const x of wa) {
+    for (const y of wb) {
+      let prev = new Array<number>(y.length + 1).fill(0)
+      for (let i = 1; i <= x.length; i++) {
+        const cur = new Array<number>(y.length + 1).fill(0)
+        for (let j = 1; j <= y.length; j++) {
+          if (x[i - 1] !== y[j - 1]) continue
+          cur[j] = prev[j - 1] + 1
+          if (cur[j] > best.length) best = x.slice(i - cur[j], i)
+        }
+        prev = cur
+      }
+    }
+  }
+  return best.length >= 4 ? best : ''
+}
 const HOST = /^[a-z0-9._-]{1,253}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
@@ -136,12 +177,68 @@ export function parseAssociateItem(raw: unknown): { ok: true; item: AssociateIte
  * `hasToken(email, word)` for each word of the login, so the text index prunes before the exact comparison runs. Words are cut like the index cuts them
  * (ASCII non-alphanumerics separate, every other character belongs to a word) and lowercased the way ClickHouse's lower() does (ASCII only).
  */
-export function tokenClause(login: string): { sql: string; params: Record<string, string> } {
-  const words = [...new Set(asciiLower(login).match(/[a-z0-9\u0080-￿]+/g) ?? [])].slice(0, ASSOCIATE_LIMITS.maxTokens)
+export function tokenClause(login: string, prefix = 't'): { sql: string; params: Record<string, string> } {
+  const words = [...new Set(asciiLower(login).match(/[a-z0-9\u0080-\uffff]+/g) ?? [])].slice(0, ASSOCIATE_LIMITS.maxTokens)
   if (words.length === 0) return { sql: '1', params: {} }
   const params: Record<string, string> = {}
-  words.forEach((w, i) => { params[`t${i}`] = w })
-  return { sql: words.map((_, i) => `hasToken(email, {t${i}:String})`).join(' AND '), params }
+  words.forEach((w, i) => { params[`${prefix}${i}`] = w })
+  return { sql: words.map((_, i) => `hasToken(email, {${prefix}${i}:String})`).join(' AND '), params }
+}
+
+/** A login that is only digits (seven to fifteen, after an optional `+` or `00`) is a phone number, and a number is stored as it was typed. */
+const PHONE_FORM = /^(\+|00)?([0-9]{7,15})$/
+
+/**
+ * The forms one login is stored in: for a phone number `+digits`, `digits` and `00digits` (as given first), for any other login just the login. Looking up
+ * only the form the page sent missed about a quarter of a number's rows (3,466 against 4,279 over 120 numbers, 2026-11-26).
+ */
+export function loginForms(login: string): string[] {
+  const m = PHONE_FORM.exec(login)
+  if (!m) return [login]
+  return [...new Set([login, m[2], `+${m[2]}`, `00${m[2]}`])]
+}
+
+const formParam = (i: number) => (i === 0 ? 'n' : `n${i}`)
+
+/** The parameters of `loginMatch` and `loginDiffers`: the login as `n`, its other forms as `n1`, `n2`, ... */
+export function loginParams(login: string): Record<string, string> {
+  return Object.fromEntries(loginForms(login).map((f, i) => [formParam(i), f]))
+}
+
+/**
+ * The predicate for the rows of one login: its words (so the text index prunes) and its exact address (so the bloom index prunes), in every form it is stored
+ * in. A login with one form gets exactly the predicate it always had; a phone number gets the words of each form joined by OR and the forms in one IN list.
+ */
+export function loginMatch(login: string): { sql: string; params: Record<string, string> } {
+  const forms = loginForms(login)
+  if (forms.length === 1) {
+    const tc = tokenClause(login)
+    return { sql: `${tc.sql} AND ${addressEquals('n')}`, params: { n: login, ...tc.params } }
+  }
+  const params: Record<string, string> = loginParams(login)
+  const clauses: string[] = []
+  const seen = new Set<string>()
+  for (const f of forms) {
+    const tc = tokenClause(f, 'tuvwxyz'[clauses.length])
+    const key = JSON.stringify(Object.values(tc.params))
+    if (seen.has(key)) continue
+    seen.add(key)
+    Object.assign(params, tc.params)
+    clauses.push(`(${tc.sql})`)
+  }
+  return { sql: `(${clauses.join(' OR ')}) AND ${loginIs(login)}`, params }
+}
+
+/** The exact-address predicate of one login: `lower(email) = lower(login)` for most logins, an IN list of its forms for a phone number. */
+export function loginIs(login: string): string {
+  const forms = loginForms(login)
+  return forms.length === 1 ? addressEquals('n') : addressIn(forms.map((_, i) => formParam(i)))
+}
+
+/** The predicate for every other login: not the login, in any form it is stored in. */
+export function loginDiffers(login: string): string {
+  const forms = loginForms(login)
+  return forms.length === 1 ? addressDiffers('n') : addressNotIn(forms.map((_, i) => formParam(i)))
 }
 
 // What each probed candidate has accumulated.
@@ -161,12 +258,14 @@ export interface CandidateState {
   pwGlobalSites: number
   /** Sign-in hosts that imply this address. */
   provider: Set<string>
+  /** The passwords whose sharing linked this candidate (S1, S2): a shared letter run that is part of one of them is not a second sign. */
+  passwords: Set<string>
   /** With an imported window: a row that produced this candidate was added in the window. Unset without one. */
   inWindow?: boolean
 }
 
 export function newCandidateState(): CandidateState {
-  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, provider: new Set() }
+  return { observed: false, handleRows: 0, handleSites: new Set(), tiedSites: new Set(), pwSite: new Map(), pwSiteOther: new Map(), pwGlobal: null, pwGlobalSites: 0, provider: new Set(), passwords: new Set() }
 }
 
 const minOf = (m: Map<string, number>) => (m.size === 0 ? 99 : Math.min(...m.values()))
@@ -248,6 +347,9 @@ export async function associateLogin(
   const handle = asciiLower(n)
   const want = item.want
   const tc = tokenClause(n)
+  const match = loginMatch(n)
+  const self = loginParams(n)
+  const notSelf = loginDiffers(n)
   const errors: string[] = []
   const base: Record<string, unknown> = { n, ...tc.params }
   // The imported window, for the queries that produce candidates (not the ones that identify the account).
@@ -257,16 +359,17 @@ export async function associateLogin(
   /** Without a window every row qualifies; with one, only the groups that have a row in it. */
   const qualifies = (r: Row) => !win || Number(r.in_win) === 1
 
-  const attempt = async (stage: string, tag: string, sql: string, params: Record<string, unknown>): Promise<Row[] | null> => {
+  /** `sink` is where a failure is written: the probes that run together each get their own, joined in probe order, so the error list does not depend on who finished first. */
+  const attempt = async (stage: string, tag: string, sql: string, params: Record<string, unknown>, sink: string[] = errors): Promise<Row[] | null> => {
     if (now() > deadline) {
-      if (!budgetNoted) errors.push(`time budget: stopped probing after ${Math.round((opts.budgetMs ?? L.itemBudgetMs) / 1000)} s`)
+      if (!budgetNoted) sink.push(`time budget: stopped probing after ${Math.round((opts.budgetMs ?? L.itemBudgetMs) / 1000)} s`)
       budgetNoted = true
       return null
     }
     try {
       return await run(`/* assoc:${tag} */ ${sql}`, params)
     } catch (e) {
-      errors.push(`${stage}: ${errorKind(e)}`)
+      sink.push(`${stage}: ${errorKind(e)}`)
       return null
     }
   }
@@ -276,8 +379,8 @@ export async function associateLogin(
   // 1. the login's own rows: its sites and passwords
   // (With a window the query also says which groups have a row in it; nothing is filtered: the whole table identifies the account.)
   const own = await attempt('login', 'own', `SELECT domain, password${inWin} FROM ulp.credentials
-    WHERE ${tc.sql} AND ${addressEquals('n')}
-    GROUP BY domain, password LIMIT ${L.maxGroups} ${SET_OWN}`, { ...base, ...winParams })
+    WHERE ${match.sql}
+    GROUP BY domain, password LIMIT ${L.maxGroups} ${SET_OWN}`, { ...match.params, ...winParams })
   if (own === null) return result
   const ownInWindow = new Set(own.filter(qualifies).map(r => str(r.domain))) // sites where the login has a row added in the window
   if (own.length >= L.maxGroups) result.tooCommon = true
@@ -294,8 +397,8 @@ export async function associateLogin(
   if (item.site) {
     for (const [d, p] of pairs) if (d === item.site) addAnchor(d, p)
     const a = await attempt('site', 'anchor', `SELECT password FROM ulp.credentials
-      WHERE domain = {site:String} AND ${addressEquals('n')}
-      GROUP BY password LIMIT ${L.maxAnchorGroups} ${SET_ANCHOR}`, { n, site: item.site })
+      WHERE domain = {site:String} AND ${loginIs(n)}
+      GROUP BY password LIMIT ${L.maxAnchorGroups} ${SET_ANCHOR}`, { ...self, site: item.site })
     for (const r of a ?? []) addAnchor(item.site, str(r.password))
     if (item.password) addAnchor(item.site, item.password)
   }
@@ -322,33 +425,56 @@ export async function associateLogin(
     const seen = new Set(anchorPairs.map(([d, p]) => `${d}\u0000${p}`))
     for (const [d, p] of pairs.filter(([d2, p2]) => !seen.has(`${d2}\u0000${p2}`)).slice(0, L.maxPairs)) s1.push([d, p, false])
   }
-  for (const [d, p, tied] of s1) {
-    const others = await attempt('site', 's1', `SELECT lower(email) AS e, login_type${inWin} FROM ulp.credentials
-      WHERE domain = {d:String} AND password = {p:String} AND lower(email) != lower({n:String})
-      GROUP BY e, login_type LIMIT 200 ${SET}`, { n, d, p, ...winParams })
-    if (others === null) continue
+  // The S1 and S2 probes do not depend on each other (each asks about one pair or one password), so they run together, a few at a time; their answers are
+  // applied afterwards in probe order, which makes the result what the one-after-another loop gave.
+  const limit = pLimit(L.probesAtOnce)
+  type Probe = { stage: string; tag: string; sql: string; params: Record<string, unknown> }
+  const s1Probes: Probe[] = s1.map(([d, p]) => ({
+    stage: 'site',
+    tag: 's1',
+    sql: `SELECT lower(email) AS e, login_type${inWin} FROM ulp.credentials
+      WHERE domain = {d:String} AND password = {p:String} AND ${notSelf}
+      GROUP BY e, login_type LIMIT 200 ${SET}`,
+    params: { ...self, d, p, ...winParams },
+  }))
+  // 3. S2: logins on any site that use one of the account's passwords (popularity-gated)
+  const s2Probes: Probe[] = basisPws.map(p => ({
+    stage: 'reuse',
+    tag: 's2',
+    sql: `SELECT lower(email) AS e, login_type, uniqExact(domain) AS sites${inWin} FROM ulp.credentials
+      WHERE password = {p:String} AND ${notSelf}
+      GROUP BY e, login_type ${SET_POP}`,
+    params: { ...self, p, ...winParams },
+  }))
+  const answers = await Promise.all([...s1Probes, ...s2Probes].map(pr => limit(async () => {
+    const sink: string[] = []
+    const rows = await attempt(pr.stage, pr.tag, pr.sql, pr.params, sink)
+    return { rows, sink }
+  })))
+  for (const a of answers) errors.push(...a.sink)
+
+  s1.forEach(([d, p, tied], i) => {
+    const others = answers[i].rows
+    if (others === null) return
     for (const o of others) {
       if (str(o.login_type) !== want || !qualifies(o)) continue
       cand(str(o.e)).inWindow = true
+      cand(str(o.e)).passwords.add(p)
       const bucket = tied ? cand(str(o.e)).pwSite : cand(str(o.e)).pwSiteOther
       bucket.set(d, Math.min(bucket.get(d) ?? Number.MAX_SAFE_INTEGER, others.length))
     }
-  }
-
-  // 3. S2: logins on any site that use one of the account's passwords (popularity-gated)
-  for (const p of basisPws) {
-    const rows = await attempt('reuse', 's2', `SELECT lower(email) AS e, login_type, uniqExact(domain) AS sites${inWin} FROM ulp.credentials
-      WHERE password = {p:String} AND lower(email) != lower({n:String})
-      GROUP BY e, login_type ${SET_POP}`, { n, p, ...winParams })
-    if (rows === null || rows.length >= L.popularityCap) continue // a common password tells nothing (counted over the whole table, window or not)
+  })
+  answers.slice(s1.length).forEach(({ rows }, i) => {
+    if (rows === null || rows.length >= L.popularityCap) return // a common password tells nothing (counted over the whole table, window or not)
     for (const r of rows) {
       if (str(r.login_type) !== want || !qualifies(r)) continue
       const c = cand(str(r.e))
       c.inWindow = true
+      c.passwords.add(basisPws[i])
       c.pwGlobal = c.pwGlobal === null ? rows.length : Math.min(c.pwGlobal, rows.length)
       c.pwGlobalSites = Math.max(c.pwGlobalSites, Number(r.sites) || 0)
     }
-  }
+  })
 
   // 4. S3 and S4 only make sense for an e-mail answer to a handle. S3 prunes with the login's words: with none to prune by it would read the whole table.
   let handleAddresses: number | null = null // with a window: the addresses with this handle in the whole table
@@ -399,9 +525,19 @@ export async function associateLogin(
   const ctx = { distinctive, nHandle, anchored }
   const ranked = [...cands.entries()]
     .filter(([, c]) => !win || c.inWindow)
-    .map(([login, c]) => ({ login, c, confidence: confidenceOf(c, ctx) }))
+    .map(([login, c]) => {
+      let confidence = confidenceOf(c, ctx)
+      // Corroboration: a candidate linked by a password whose handle shares letters with the login (and the letters are not in the password itself).
+      const byPassword = c.pwSite.size > 0 || c.pwSiteOther.size > 0 || c.pwGlobal !== null
+      const shared = byPassword ? sharedLetters(n, login) : ''
+      const corroboration = shared !== '' && ![...c.passwords].some(pw => asciiLower(pw).includes(shared)) ? shared : ''
+      const raised = corroboration !== '' && confidence === 'low'
+      if (raised) confidence = 'medium'
+      return { login, c, confidence, corroboration, raised }
+    })
     .sort((a, b) =>
       order[a.confidence] - order[b.confidence] ||
+      Number(b.corroboration !== '') - Number(a.corroboration !== '') ||
       minOf(a.c.pwSite) - minOf(b.c.pwSite) ||
       minOf(a.c.pwSiteOther) - minOf(b.c.pwSiteOther) ||
       (a.c.pwGlobal ?? 99) - (b.c.pwGlobal ?? 99) ||
@@ -409,7 +545,12 @@ export async function associateLogin(
       b.c.handleRows - a.c.handleRows ||
       a.login.localeCompare(b.login))
   result.candidatesTotal = ranked.length
-  result.candidates = ranked.slice(0, L.maxCandidates).map(({ login, c, confidence }) => ({ login, confidence, evidence: evidenceOf(c, item.site, anchored) }))
+  result.candidates = ranked.slice(0, L.maxCandidates).map(({ login, c, confidence, corroboration, raised }) => ({
+    login,
+    confidence,
+    evidence: evidenceOf(c, item.site, anchored) + (corroboration ? `; the handle shares "${corroboration}" with the login${raised ? '; raised from low to medium by that' : ''}` : ''),
+    ...(corroboration ? { corroboration } : {}),
+  }))
   return result
 }
 

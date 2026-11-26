@@ -5,10 +5,13 @@ import {
   associateLogin,
   buildPasswordLookupSql,
   confidenceOf,
+  loginForms,
+  loginMatch,
   lookupPassword,
   newCandidateState,
   parseAssociateItem,
   parsePasswordLookup,
+  sharedLetters,
   tokenClause,
   type AssociateItem,
   type CandidateState,
@@ -502,5 +505,207 @@ describe('associateLogin: the tied-address rows', () => {
     })
     const r = await associateLogin(item({ login: 'alice' }), run, { range: WINDOW })
     expect(r.candidates.map(c => c.login)).toEqual(['alice@m9.test'])
+  })
+})
+
+describe('associateLogin: the independent S1 and S2 probes run together', () => {
+  const own = Array.from({ length: 8 }, (_, i) => ({ domain: `s${i}.test`, password: `LongPassword${i}` }))
+
+  // Candidates depend only on the probe's own parameters, never on the order the answers arrive in.
+  function runnerWith(delayOf: (n: number) => number) {
+    let inFlight = 0
+    let peak = 0
+    let started = 0
+    const run: QueryRunner = async (sql, p) => {
+      const tag = /^\s*\/\* assoc:(\w+) \*\//.exec(sql)?.[1] ?? 'untagged'
+      if (tag === 'own') return own
+      if (tag !== 's1' && tag !== 's2') return []
+      const n = started++
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise(resolve => setTimeout(resolve, delayOf(n)))
+      inFlight--
+      if (tag === 's1') return [{ e: `u-${String(p.d)}@mail.test`, login_type: 'email' }]
+      return [{ e: `v-${String(p.p)}@mail.test`, login_type: 'email', sites: '2' }]
+    }
+    return { run, peak: () => peak }
+  }
+
+  test('several probes are in flight at once, never more than four', async () => {
+    const r = runnerWith(() => 5)
+    await associateLogin(item(), r.run)
+    expect(r.peak()).toBeGreaterThan(1)
+    expect(r.peak()).toBeLessThanOrEqual(4)
+  })
+
+  test('the answer is the same whatever order the probes finish in', async () => {
+    const inOrder = await associateLogin(item(), runnerWith(() => 0).run)
+    const reversed = await associateLogin(item(), runnerWith(n => 40 - n * 3).run)
+    expect(inOrder.candidates.length).toBeGreaterThan(0)
+    expect(reversed).toEqual(inOrder)
+  })
+
+  test('the errors of the probes are listed in the order of the probes, not the order they failed in', async () => {
+    const run: QueryRunner = async (sql) => {
+      const tag = /^\s*\/\* assoc:(\w+) \*\//.exec(sql)?.[1]
+      if (tag === 'own') return own
+      if (tag === 's1') { await new Promise(resolve => setTimeout(resolve, 30)); throw new Error('Timeout exceeded') }
+      if (tag === 's2') throw new Error('Memory limit (for query) exceeded')
+      return []
+    }
+    const r = await associateLogin(item(), run)
+    expect(r.errors.filter(e => e.startsWith('site:')).length).toBeGreaterThan(0)
+    expect(r.errors.findIndex(e => e.startsWith('site:'))).toBeLessThan(r.errors.findIndex(e => e.startsWith('reuse:')))
+  })
+})
+
+describe('sharedLetters: four letters in a row that two handles have in common', () => {
+  test.each([
+    ['alice_w', 'alice.w@mail.test', 'alice'],
+    ['ALICE', 'alice1@mail.test', 'alice'],
+    ['johnsmith', 'john.smith@mail.test', 'smith'], // the longest run wins
+    ['alice@one.test', 'alice@two.test', 'alice'],
+    ['bob@alice.test', 'carol@alice.test', ''], // only the part before the @ is a handle
+    ['alice_w', 'bob@mail.test', ''],
+    ['ab12cd', 'ab12cd', ''], // digits split a handle into words: neither word has four letters
+    ['+15550100', '15550100', ''],
+  ])('%s and %s share %j', (a, b, expected) => {
+    expect(sharedLetters(a, b)).toBe(expected)
+  })
+})
+
+describe('associateLogin: a handle that shares letters corroborates a password link (it never refutes one)', () => {
+  const SHARED = 'Sup3rSecretPw'
+  const crowd = (...first: string[]) => [...first, 'x1@mail.test', 'x2@mail.test', 'x3@mail.test', 'x4@mail.test'].slice(0, 5).map(e => ({ e, login_type: 'email' }))
+  function lowLink(password: string, others: Array<{ e: string; login_type: string }>) {
+    // The login is on one site, unanchored; five logins share its password there: the link is low until something else speaks.
+    return runnerOf((tag) => {
+      if (tag === 'own') return [{ domain: 'example-site.test', password }]
+      if (tag === 's1') return others
+      return []
+    })
+  }
+
+  test('a low link whose handle shares letters with the login becomes medium, and the evidence says why', async () => {
+    const { run } = lowLink(SHARED, crowd('alice.w@mail.test'))
+    const r = await associateLogin(item(), run)
+    const c = r.candidates.find(x => x.login === 'alice.w@mail.test')!
+    expect(c.confidence).toBe('medium')
+    expect(c.corroboration).toBe('alice')
+    expect(c.evidence).toContain("same password as the username's row on example-site.test (5 logins share it)")
+    expect(c.evidence).toContain('the handle shares "alice" with the login')
+    expect(c.evidence).toContain('raised from low to medium')
+    expect(r.candidates.filter(x => x.confidence === 'low').every(x => x.corroboration === undefined)).toBe(true)
+  })
+
+  test('the others that share the password stay low: no letters in common is not evidence against, it is no evidence', async () => {
+    const { run } = lowLink(SHARED, crowd('alice.w@mail.test'))
+    const r = await associateLogin(item(), run)
+    expect(r.candidates.filter(x => x.login.startsWith('x')).map(x => x.confidence)).toEqual(['low', 'low', 'low', 'low'])
+  })
+
+  test('a password built from the name does not corroborate: the letters are the password, not a second sign', async () => {
+    const { run } = lowLink('ALICE-Rocks-2024', crowd('alice.w@mail.test'))
+    const r = await associateLogin(item(), run)
+    const c = r.candidates.find(x => x.login === 'alice.w@mail.test')!
+    expect(c.confidence).toBe('low')
+    expect(c.corroboration).toBeUndefined()
+    expect(c.evidence).not.toContain('shares "')
+  })
+
+  test('a candidate that is already medium keeps its level and says it is corroborated; a high one is never changed', async () => {
+    const { run } = runnerOf((tag, _sql, p) => {
+      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
+      if (tag === 's1') return [{ e: 'alice.w@mail.test', login_type: 'email' }]
+      return []
+    })
+    const r = await associateLogin(item(), run)
+    expect(r.candidates[0]).toMatchObject({ login: 'alice.w@mail.test', confidence: 'medium', corroboration: 'alice' })
+    expect(r.candidates[0].evidence).toContain('the handle shares "alice" with the login')
+    expect(r.candidates[0].evidence).not.toContain('raised')
+
+    const anchored = runnerOf((tag) => {
+      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
+      if (tag === 's1') return [{ e: 'alice.w@mail.test', login_type: 'email' }]
+      return []
+    })
+    const h = await associateLogin(item({ site: 'example-site.test' }), anchored.run)
+    expect(h.candidates[0]).toMatchObject({ confidence: 'high', corroboration: 'alice' })
+  })
+
+  test('a handle-only link matches by construction, so it is never corroborated', async () => {
+    const { run } = runnerOf((tag) => {
+      if (tag === 'own') return [{ domain: 'example-site.test', password: SHARED }]
+      if (tag === 'handle') return [{ e: 'alice_w@mail.test', domain: 'mail.test', rows: '2' }]
+      return []
+    })
+    const r = await associateLogin(item(), run)
+    expect(r.candidates[0].login).toBe('alice_w@mail.test')
+    expect(r.candidates[0].corroboration).toBeUndefined()
+    expect(r.candidates[0].evidence).not.toContain('shares "')
+  })
+
+  test('within a level a corroborated candidate ranks first', async () => {
+    const { run } = runnerOf((tag, _sql, p) => {
+      if (tag === 'own') return [{ domain: 'one.test', password: SHARED }, { domain: 'two.test', password: SHARED + '2' }]
+      if (tag === 's1' && p.d === 'one.test') return [{ e: 'zed@mail.test', login_type: 'email' }] // one other login: medium by itself
+      if (tag === 's1' && p.d === 'two.test') return crowd('alice.w@mail.test') // five: low, raised by the handle
+      return []
+    })
+    const r = await associateLogin(item(), run)
+    expect(r.candidates.slice(0, 2).map(c => [c.login, c.confidence])).toEqual([['alice.w@mail.test', 'medium'], ['zed@mail.test', 'medium']])
+  })
+})
+
+describe('loginForms and loginMatch: a phone number is stored as +digits, digits and 00digits', () => {
+  test.each([
+    ['+15550100777', ['+15550100777', '15550100777', '0015550100777']],
+    ['15550100777', ['15550100777', '+15550100777', '0015550100777']],
+    ['0015550100777', ['0015550100777', '15550100777', '+15550100777']],
+    ['alice_w', ['alice_w']],
+    ['alice@mail.test', ['alice@mail.test']],
+    ['123456', ['123456']], // too short to be a number
+    ['x15550100777', ['x15550100777']],
+  ])('%s is looked up as %j', (login, forms) => {
+    expect(loginForms(login)).toEqual(forms)
+  })
+
+  test('any other login is matched by exactly the predicate it always was, byte for byte', () => {
+    const tc = tokenClause('alice_w')
+    expect(loginMatch('alice_w')).toEqual({ sql: `${tc.sql} AND lower(email) = lower({n:String})`, params: { n: 'alice_w', ...tc.params } })
+  })
+
+  test('a phone number is matched in every form, and the words of each form prune the text index', () => {
+    const m = loginMatch('+15550100777')
+    expect(m.sql).toBe('((hasToken(email, {t0:String})) OR (hasToken(email, {u0:String}))) AND lower(email) IN (lower({n:String}), lower({n1:String}), lower({n2:String}))')
+    expect(m.params).toEqual({ n: '+15550100777', n1: '15550100777', n2: '0015550100777', t0: '15550100777', u0: '0015550100777' })
+  })
+})
+
+describe('associateLogin for a phone number: the number in every form, and no form of it offered as another login', () => {
+  const PHONE = '+15550100777'
+  test('the login\'s own rows, its anchor and both probes carry every form; the login itself is excluded in every form', async () => {
+    const { run, calls } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : []))
+    await associateLogin(item({ login: PHONE, site: 'example-site.test' }), run)
+    for (const tag of ['own', 'anchor']) {
+      const c = calls.find(x => x.tag === tag)!
+      expect(c.sql, tag).toContain('lower(email) IN (lower({n:String}), lower({n1:String}), lower({n2:String}))')
+      expect(c.params, tag).toMatchObject({ n: PHONE, n1: '15550100777', n2: '0015550100777' })
+    }
+    for (const tag of ['s1', 's2']) {
+      const c = calls.find(x => x.tag === tag)!
+      expect(c.sql, tag).toContain('lower(email) NOT IN (lower({n:String}), lower({n1:String}), lower({n2:String}))')
+      expect(c.params, tag).toMatchObject({ n: PHONE, n1: '15550100777', n2: '0015550100777' })
+    }
+  })
+
+  test('a login that is not a number runs the queries it always ran', async () => {
+    const { run, calls } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : []))
+    await associateLogin(item({ site: 'example-site.test' }), run)
+    for (const c of calls) {
+      expect(c.sql).not.toContain(' IN (lower(')
+      expect(c.sql).not.toContain('NOT IN')
+      expect(c.params).not.toHaveProperty('n1')
+    }
   })
 })
