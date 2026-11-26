@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { SegmentedToggle } from "@/components/segmented-toggle"
+import { Stat } from "@/components/linked-stat"
 import { ConfidenceBadge, ConfidenceLegend } from "@/components/linked-confidence"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -44,15 +45,6 @@ interface LinkedOverviewProps {
   lookup?: OverviewLookup
   /** Inside a dialog the title and description are the dialog's own, so the screen reader finds them. */
   inDialog?: boolean
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border px-3 py-2">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="text-sm font-medium tabular-nums">{value}</div>
-    </div>
-  )
 }
 
 function Loading({ what }: { what: string }) {

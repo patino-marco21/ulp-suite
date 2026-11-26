@@ -205,11 +205,11 @@ export function parseInputList(raw: string): ParsedInput {
         if (first && !first.password && password && passwordOk) first.password = password
         continue
       }
-      seen.add(key)
       if (login.length > LINKED_MAX_LOGIN_LENGTH || CONTROL.test(login) || !passwordOk) {
         skipped++
         continue
       }
+      seen.add(key)
       const entry: LoginEntry = password ? { login, kind, password } : { login, kind }
       byKey.set(key, entry)
       entries.push(entry)

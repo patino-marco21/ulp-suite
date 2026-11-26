@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type KeyboardEvent } from "react"
+import { useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { AlertTriangle, ChevronDown, ChevronRight, Download, Loader2, RotateCw, Search, Square, Upload, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -87,7 +87,7 @@ export function LinkedPanel() {
   const abortRef = useRef<AbortController | null>(null)
 
   const isPassword = inputMode === "password"
-  const parsed = parseInputList(rawInput)
+  const parsed = useMemo(() => parseInputList(rawInput), [rawInput])
   const entries = parsed.entries
   const kinds = kindCounts(entries)
   const password = rawInput.replace(/[\r\n]+$/, "")
@@ -111,12 +111,26 @@ export function LinkedPanel() {
   const summary = summarizeRun(rows)
   const windowSet = Boolean(importedWindow.after || importedWindow.before)
   // What the closed Options section holds, so a setting that is on is never out of sight.
+  const siteOption = siteValue ? `site ${siteValue}` : ""
+  const windowOption = windowSet ? "import window" : ""
   const activeOptions = (isPassword
-    ? [pwType !== "any" ? `${pwType} logins` : "", clampLimit(limitInput) !== PASSWORD_DEFAULT_LIMIT ? `show ${clampLimit(limitInput)}` : "", siteValue ? `site ${siteValue}` : "", windowSet ? "import window" : ""]
-    : [want !== "auto" ? `look for ${want}` : "", siteValue ? `site ${siteValue}` : "", askAccountPassword && accountPassword ? "password given" : "", windowSet ? "import window" : ""]
+    ? [pwType !== "any" ? `${pwType} logins` : "", clampLimit(limitInput) !== PASSWORD_DEFAULT_LIMIT ? `show ${clampLimit(limitInput)}` : "", siteOption, windowOption]
+    : [want !== "auto" ? `look for ${want}` : "", siteOption, askAccountPassword && accountPassword ? "password given" : "", windowOption]
   ).filter(Boolean)
   // A site that is not a site must be seen: it is what keeps the button off.
   const optionsShown = optionsOpen || !site.ok
+
+  /** A single-login overview or a password summary answers the input that was there when it ran: any edit, upload or mode switch must drop it, so a stale answer is never left on screen. */
+  function clearStaleViews() {
+    setSingle(null)
+    setPwView(null)
+    setPwSummary({ status: "idle" })
+  }
+
+  function switchMode(mode: InputMode) {
+    setInputMode(mode)
+    clearStaleViews()
+  }
 
   async function readFile(file: File) {
     if (running) return
@@ -131,6 +145,7 @@ export function LinkedPanel() {
     setRawInput(await file.text())
     setFileName(file.name)
     setRows([])
+    clearStaleViews()
   }
 
   /** Sends `list` in requests of ten, keeping `kept` (the answers of an earlier part of the same run) in front. */
@@ -139,7 +154,7 @@ export function LinkedPanel() {
     abortRef.current = controller
     setRunning(true)
     setStopped(false)
-    setSingle(null)
+    clearStaleViews()
     setRows(kept)
     setFilter("all")
     setProgress({ done: 0, total: list.length })
@@ -230,6 +245,8 @@ export function LinkedPanel() {
     singleId.current += 1
     setRows([])
     setStopped(false)
+    setPwView(null)
+    setPwSummary({ status: "idle" })
     setSingle({ id: singleId.current, login: entry.login, lookup })
   }
 
@@ -284,7 +301,7 @@ export function LinkedPanel() {
     <div className="flex flex-1 flex-col overflow-auto md:flex-row md:overflow-hidden">
       {/* ── Left panel: input ── */}
       <div className="flex w-full shrink-0 flex-col gap-3 border-b p-4 md:w-80 md:overflow-auto md:border-b-0 md:border-r">
-        <SegmentedToggle label="What the box holds" value={inputMode} options={MODE_OPTIONS} onChange={setInputMode} disabled={running || pwLoading} />
+        <SegmentedToggle label="What the box holds" value={inputMode} options={MODE_OPTIONS} onChange={switchMode} disabled={running || pwLoading} />
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="linked-box" className="text-xs font-medium">
@@ -298,7 +315,7 @@ export function LinkedPanel() {
           <Textarea
             id="linked-box"
             value={rawInput}
-            onChange={e => { setRawInput(e.target.value); setFileName(null) }}
+            onChange={e => { setRawInput(e.target.value); setFileName(null); clearStaleViews() }}
             onKeyDown={onBoxKey}
             placeholder={isPassword ? "the password, exactly as it is" : "alice_w:her-password\nbob.example@mail.test\n+1 (555) 010-0100\n..."}
             className="resize-none font-mono text-xs min-h-[160px]"
@@ -327,7 +344,7 @@ export function LinkedPanel() {
             {rawInput && !running && (
               <button
                 type="button"
-                onClick={() => { setRawInput(""); setFileName(null); setRows([]); setSingle(null); setPwView(null); setPwSummary({ status: "idle" }) }}
+                onClick={() => { setRawInput(""); setFileName(null); setRows([]); setAccountPassword(""); clearStaleViews() }}
                 className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-0.5"
               >
                 <X className="h-2.5 w-2.5" />Clear

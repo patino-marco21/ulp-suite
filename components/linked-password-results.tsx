@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Layers, Link2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Stat } from "@/components/linked-stat"
 import { formatDay, type CountedPasswordSummaryJson, type PasswordRowJson } from "@/lib/linked-input"
 
 export type PasswordViewState =
@@ -21,17 +22,9 @@ interface LinkedPasswordResultsProps {
   onFindLinked: (row: PasswordRowJson) => void
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border px-3 py-2">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="text-sm font-medium tabular-nums">{value}</div>
-    </div>
-  )
-}
-
 /** What a password opens: the counted summary of everything that uses it, then the logins that use it. */
 export function LinkedPasswordResults({ view, summary, onOverview, onFindLinked }: LinkedPasswordResultsProps) {
+  const summaryAtLeast = summary.status === "ready" && summary.data.capped ? "at least " : ""
   return (
     <div className="flex flex-col gap-3">
       {summary.status === "loading" && (
@@ -42,18 +35,11 @@ export function LinkedPasswordResults({ view, summary, onOverview, onFindLinked 
         <div className="flex flex-col gap-2">
           <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Counted from the table · every login and site, all time</div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            {(() => {
-              const atLeast = summary.data.capped ? "at least " : ""
-              return (
-                <>
-                  <Stat label="Rows" value={`${atLeast}${summary.data.rows.toLocaleString()}`} />
-                  <Stat label="Logins" value={`${atLeast}${summary.data.logins.toLocaleString()}`} />
-                  <Stat label="Sites" value={`${atLeast}${summary.data.sites.toLocaleString()}`} />
-                  <Stat label="First imported" value={formatDay(summary.data.first_at)} />
-                  <Stat label="Last imported" value={formatDay(summary.data.last_at)} />
-                </>
-              )
-            })()}
+            <Stat label="Rows" value={`${summaryAtLeast}${summary.data.rows.toLocaleString()}`} />
+            <Stat label="Logins" value={`${summaryAtLeast}${summary.data.logins.toLocaleString()}`} />
+            <Stat label="Sites" value={`${summaryAtLeast}${summary.data.sites.toLocaleString()}`} />
+            <Stat label="First imported" value={formatDay(summary.data.first_at)} />
+            <Stat label="Last imported" value={formatDay(summary.data.last_at)} />
           </div>
           {summary.data.capped && (
             <p className="text-[11px] text-muted-foreground">Very common: the count stopped at 100,000 matching rows, so these are lower bounds.</p>

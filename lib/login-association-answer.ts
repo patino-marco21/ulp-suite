@@ -5,6 +5,7 @@
  * The SQL and the confidence rules are in lib/login-association.ts.
  */
 
+import pLimit from 'p-limit'
 import { executeQuery } from '@/lib/clickhouse'
 import {
   ASSOCIATE_LIMITS, associateLogin, lookupPassword, parseAssociateItem, parsePasswordLookup,
@@ -26,19 +27,9 @@ const CONCURRENCY = 3
 
 const defaultRun: QueryRunner = (sql, params) => executeQuery(sql, params)
 
-async function mapPool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length)
-  let next = 0
-  await Promise.all(
-    Array.from({ length: Math.min(size, items.length) }, async () => {
-      for (;;) {
-        const i = next++
-        if (i >= items.length) return
-        out[i] = await fn(items[i])
-      }
-    }),
-  )
-  return out
+function mapPool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const limit = pLimit(size)
+  return Promise.all(items.map(item => limit(() => fn(item))))
 }
 
 const toJson = (r: AssociateResult) => ({
