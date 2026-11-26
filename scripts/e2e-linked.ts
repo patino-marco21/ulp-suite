@@ -77,7 +77,8 @@ const FAM_OTHER = `fam.other${N}@mail.test`
 const FAM_OTHER_PW = `kestrelwind_${N + 1}`
 const CROWD_FAM = `famcrowd${N}`
 const CROWD_FAM_PW = `Oakwinter!${N}1`
-const CROWD_FAM_OTHERS = [1, 2, 3].map(i => ({ login: `oak${i}.person${N}@mail.test`, pw: `oakwinter_${N}${i + 1}` }))
+// Three different names (a name one letter off or with another number is the same person, which is counted once).
+const CROWD_FAM_OTHERS = ['tobias.reinholt', 'ingrid.falk', 'yusuf.demir'].map((name, i) => ({ login: `${name}${N}@mail.test`, pw: `oakwinter_${N}${i + 1}` }))
 
 const results: Array<{ ok: boolean; label: string }> = []
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
