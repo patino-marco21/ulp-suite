@@ -1,7 +1,7 @@
 # Linked Logins: more accurate, more insightful, more useful — Design
 
 Date: 2026-11-26
-Status: **approved by the owner on 2026-11-26 ("continue with all of this"); being built on branch `feat/linked-logins-page`, nothing merged.** The repository is public: this file holds method and numbers only; every login and password in it, in the tests and in the docs is made up (`alice.example`).
+Status: **approved by the owner on 2026-11-26 ("continue with all of this"); built on branch `feat/linked-logins-page` (library, overview and Credentials button, tests, README, in-app docs); the live comparison and the rehearsal are recorded at the end of this file; nothing is merged, the owner tests first.** The repository is public: this file holds method and numbers only; every login and password in it, in the tests and in the docs is made up (`alice.example`).
 Related: `2026-11-24-linked-logins-page-design.md` (the page this improves), `2026-10-18-login-association-design.md` (the method and its confidence rules).
 
 ## Why (measured on the live table, 2026-11-26, read-only, counts only)
@@ -49,3 +49,15 @@ The method was validated on one list of 122 names and a few constructed pairs. M
 ## Not done on purpose
 
 A single pass for every kind of login, mailbox canonicalisation, a hop tree, password variants, auto-anchoring, login monitors (monitors watch domains only, so that would be a new feature), and anything that adds a weaker signal: on ordinary data the table holds a strong link for only a part of the logins, and a weaker signal adds noise, not links.
+
+## Result (built and measured, 2026-11-26)
+
+Built as designed. Differences from the plan: the repeated information of the two inferred sections is cross-referenced (a sharer that is also linked carries its confidence) rather than merged into one list, because the reuse list is grouped by password, which is its point; a single pass for every kind of login, as above, was not built.
+
+- **Accuracy.** The same 304 ordinary logins as the measurement above, on the new code: a login with a medium or high link went from 69 (23%) to 199 (65%); with a medium or high link made by a password, from 50 (16%) to 180 (59%). 473 links were raised from low to medium in 163 logins; 55 low password links that share letters were kept low by the guard (the letters are in the shared password). Of the password links that stay low 4% share letters with the login (an unrelated pair 0.2%), of the medium ones 100% (they were raised by it; the 17 that were medium before were 88%), of the high ones 100%, none of which changed.
+- **The change only raises.** Four versions of the library on 96 logins (the old one twice, one with only the speed change, the current one): the old library differs from itself in 17 lookups (the candidate set of a capped query varies from run to run, a weak candidate swapped for another one); the speed-only version differs from it in 21, with no tier and 4 evidence texts changed among the candidates they share (the old one against itself: 0 and 2); the current code against the speed-only version raised 178 candidates in 62 lookups, every one low to medium with the evidence and the letters, and changed nothing else.
+- **Speed.** A lookup took a median 3.5 s before and 2.2 s after in the first comparison (96 logins, the machine busy with other work); the earlier measurement put the S1 and S2 queries at 74% of a lookup's time.
+- **Insight.** 415 of 557 medium or high links (75%) add at least one site of the link's top 20 sites (median 1, up to 20).
+- **Phones, rehearsed.** `scripts/e2e-linked.ts` on the built candidate image, 20 of 20 checks: a number stored as `+digits`, `digits` and `00digits` is counted as one login (5 rows, 3 sites, 4 passwords) whichever form is typed, no form is offered as another login, an ordinary login is counted as before, ten logins in one request (three at a time, four probes each) are answered with no failed step, the corroboration and its guard behave as in the unit tests, and the mark of a site is readable.
+- **The page, driven in the browser** on the rehearsal stack: the strip says "adds 1 site", the added site carries its mark, "Link by this site" re-runs the search with the chip and a way to drop it, the weak hints sit behind "Show 4 weaker hints", "handle matches" shows on the raised link, and the Overview button of a credential's detail sheet opens the same overview.
+- **What is left.** The weak candidates of a lookup are not reproducible (a capped query reads its groups in an order that varies): it affects about one lookup in five and never a medium or high link; sorting those queries would change their plans and is not done.
