@@ -179,6 +179,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
       password: opts?.password ?? "",
       after: opts?.after ?? null,
       before: opts?.before ?? null,
+      variants: true, // one login: the extra second or two is not felt, and a list does not ask for it
     })
     fetch("/api/lookup/associate", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal: controller.signal })
       .then(async res => {

@@ -316,6 +316,8 @@ export interface AssociateOptions {
   /** The imported window as UTC instants, or null for an open end. */
   after: string | null
   before: string | null
+  /** Also look for changed forms of the passwords (the overview of one login asks, a list does not). */
+  variants?: boolean
 }
 
 export function buildAssociateBody(entries: LoginEntry[], o: AssociateOptions): Record<string, unknown> {
@@ -328,6 +330,7 @@ export function buildAssociateBody(entries: LoginEntry[], o: AssociateOptions): 
         want: o.want === 'auto' ? autoWant(e.kind) : o.want,
         ...(o.site ? { site: o.site } : {}),
         ...(password ? { password } : {}),
+        ...(o.variants ? { variants: true } : {}),
       }
     }),
     ...(o.after ? { imported_after: o.after } : {}),

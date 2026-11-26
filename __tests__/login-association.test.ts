@@ -74,6 +74,15 @@ describe('parseAssociateItem', () => {
   })
 })
 
+describe('parseAssociateItem: variants', () => {
+  test('true asks for the changed forms of the passwords; absent or false does not; anything else is refused', () => {
+    expect(parseAssociateItem({ login: 'alice_w', variants: true })).toMatchObject({ ok: true, item: { variants: true } })
+    expect((parseAssociateItem({ login: 'alice_w' }) as { item: AssociateItem }).item.variants).toBeUndefined()
+    expect((parseAssociateItem({ login: 'alice_w', variants: false }) as { item: AssociateItem }).item.variants).toBeUndefined()
+    expect(parseAssociateItem({ login: 'alice_w', variants: 'yes' })).toEqual({ ok: false, error: 'variants must be true or false' })
+  })
+})
+
 describe('tokenClause', () => {
   test('one parameterised hasToken per distinct lowercase word of the login', () => {
     const t = tokenClause('Alice_W-42_alice')
@@ -789,6 +798,12 @@ describe('associateLogin: a changed form of a password of the login', () => {
   const email = (e: string, sites: number) => ({ e, login_type: 'email', sites: String(sites) })
   const own = [{ domain: 'example-site.test', password: BASE }]
 
+  test('only when asked for: without `variants` no changed form is probed, whatever the passwords are', async () => {
+    const { run, calls } = runnerOf((tag) => (tag === 'own' ? own : []))
+    await associateLogin(item({ site: 'example-site.test' }), run)
+    expect(calls.some(c => c.tag === 'family')).toBe(false)
+  })
+
   test('after the exact probes, the passwords that have a core and are not common are probed for their changed forms, at most two, the rarest first', async () => {
     const pws = ['Sommerwind2023!', 'Kestrelfinch77', 'Birkenholz#1', 'Wacholder_9']
     const { run, calls } = runnerOf((tag, _sql, p) => {
@@ -796,7 +811,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
       if (tag === 's2') return Array.from({ length: p.p === 'Birkenholz#1' ? 2 : p.p === 'Wacholder_9' ? 1 : 9 }, (_, i) => email(`x${i}@mail.test`, 1))
       return []
     })
-    await associateLogin(item({ site: 'example-site.test' }), run)
+    await associateLogin(item({ site: 'example-site.test', variants: true }), run)
     const fam = calls.filter(c => c.tag === 'family')
     expect(fam.map(c => c.params.c).sort()).toEqual(['birkenholz', 'wacholder'])
     expect(calls.findIndex(c => c.tag === 'family')).toBeGreaterThan(calls.map(c => c.tag).lastIndexOf('s2')) // after the exact answers, which say which are common
@@ -804,7 +819,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
 
   test('the word and the password are parameters, never part of the query text, and the query runs under the popularity cap', async () => {
     const { run, calls } = runnerOf((tag) => (tag === 'own' ? own : []))
-    await associateLogin(item({ site: 'example-site.test' }), run)
+    await associateLogin(item({ site: 'example-site.test', variants: true }), run)
     const fam = calls.find(c => c.tag === 'family')!
     expect(fam.params).toMatchObject({ c: 'sommerwind', p: BASE })
     expect(fam.sql).not.toContain('sommerwind')
@@ -818,10 +833,10 @@ describe('associateLogin: a changed form of a password of the login', () => {
   test('a password without a core, or one that 300 or more logins use, is not probed for changed forms', async () => {
     const crowd = Array.from({ length: ASSOCIATE_LIMITS.popularityCap }, (_, i) => email(`user${i}@mail.test`, 1))
     const common = runnerOf((tag) => (tag === 'own' ? own : tag === 's2' ? crowd : []))
-    await associateLogin(item({ site: 'example-site.test' }), common.run)
+    await associateLogin(item({ site: 'example-site.test', variants: true }), common.run)
     expect(common.calls.some(c => c.tag === 'family')).toBe(false)
     const none = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: PW }] : []))
-    await associateLogin(item({ site: 'example-site.test' }), none.run)
+    await associateLogin(item({ site: 'example-site.test', variants: true }), none.run)
     expect(none.calls.some(c => c.tag === 'family')).toBe(false)
   })
 
@@ -831,7 +846,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
       if (tag === 'family') return [email('mara.voss@mail.test', 2)]
       return []
     })
-    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    const r = await associateLogin(item({ site: 'example-site.test', variants: true }), run)
     expect(r.candidates).toHaveLength(1)
     const c = r.candidates[0]
     expect(c).toMatchObject({ login: 'mara.voss@mail.test', confidence: 'low', overlap: { sites: 0, passwords: 0, variants: 1 } })
@@ -844,7 +859,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
 
   test('a family of three people or more tells nothing: the word is shared by people who have nothing to do with each other', async () => {
     const { run } = runnerOf((tag) => (tag === 'own' ? own : tag === 'family' ? [email('one.person@mail.test', 1), email('two.other@mail.test', 1), email('three.third@mail.test', 1)] : []))
-    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    const r = await associateLogin(item({ site: 'example-site.test', variants: true }), run)
     expect(r.candidates).toEqual([])
   })
 
@@ -855,9 +870,9 @@ describe('associateLogin: a changed form of a password of the login', () => {
       if (tag === 'family') return [email('mara.voss@mail.test', 2)]
       return []
     })
-    const withVariant = (await associateLogin(item({ site: 'example-site.test' }), both.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
+    const withVariant = (await associateLogin(item({ site: 'example-site.test', variants: true }), both.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
     const plain = runnerOf((tag) => (tag === 'own' ? own : tag === 's2' ? [email('mara.voss@mail.test', 1), email('zed@mail.test', 1), email('yan@mail.test', 1)] : []))
-    const without = (await associateLogin(item({ site: 'example-site.test' }), plain.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
+    const without = (await associateLogin(item({ site: 'example-site.test', variants: true }), plain.run)).candidates.find(c => c.login === 'mara.voss@mail.test')!
     expect(withVariant.confidence).toBe(without.confidence)
     expect(withVariant.overlap).toMatchObject({ sites: without.overlap.sites, passwords: without.overlap.passwords, people: without.overlap.people, variants: 1 })
     expect(withVariant.evidence).toContain('changed form of a password of the login')
@@ -865,7 +880,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
 
   test('a login of another kind than the one wanted is not a candidate through a changed form either', async () => {
     const { run } = runnerOf((tag) => (tag === 'own' ? own : tag === 'family' ? [{ e: 'maravoss', login_type: 'username', sites: '1' }] : []))
-    expect((await associateLogin(item({ site: 'example-site.test' }), run)).candidates).toEqual([])
+    expect((await associateLogin(item({ site: 'example-site.test', variants: true }), run)).candidates).toEqual([])
   })
 
   test('a failed family probe is reported by its kind and the rest of the answer stands', async () => {
@@ -875,7 +890,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
       if (tag === 'family') return new Error('Timeout exceeded: password = Sommerwind2023!')
       return []
     })
-    const r = await associateLogin(item({ site: 'example-site.test' }), run)
+    const r = await associateLogin(item({ site: 'example-site.test', variants: true }), run)
     expect(r.errors).toEqual(['variant: timed out'])
     expect(r.candidates[0].login).toBe('mara.voss@mail.test')
     expect(JSON.stringify(r)).not.toContain(BASE)
@@ -883,7 +898,7 @@ describe('associateLogin: a changed form of a password of the login', () => {
 
   test('with an imported window a changed-form candidate qualifies only through a row added in the window', async () => {
     const { run } = runnerOf((tag) => (tag === 'own' ? [{ domain: 'example-site.test', password: BASE, in_win: 1 }] : tag === 'family' ? [{ ...email('old.one@mail.test', 1), in_win: 0 }, { ...email('new.one@mail.test', 1), in_win: 1 }] : []))
-    const r = await associateLogin(item({ site: 'example-site.test' }), run, { range: WINDOW })
+    const r = await associateLogin(item({ site: 'example-site.test', variants: true }), run, { range: WINDOW })
     expect(r.candidates.map(c => c.login)).toEqual(['new.one@mail.test'])
   })
 })

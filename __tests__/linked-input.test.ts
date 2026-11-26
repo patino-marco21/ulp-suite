@@ -203,6 +203,11 @@ describe('buildAssociateBody', () => {
     expect(buildAssociateBody([entry('alice_w'), entry('bob')], base)).toEqual({ items: [{ login: 'alice_w', want: 'email' }, { login: 'bob', want: 'email' }] })
   })
 
+  test('asks for the changed forms of the passwords only when told to (the overview of one login does, a list does not)', () => {
+    expect(buildAssociateBody([entry('alice_w')], { ...base, variants: true }).items).toEqual([{ login: 'alice_w', want: 'email', variants: true }])
+    expect(buildAssociateBody([entry('alice_w')], base).items).toEqual([{ login: 'alice_w', want: 'email' }])
+  })
+
   test('Auto asks per login: the username of an e-mail login, an e-mail address for any other', () => {
     const body = buildAssociateBody([entry('alice@mail.test', 'email'), entry('bob'), entry('+15550100100', 'phone')], { ...base, want: 'auto' })
     expect(body.items).toEqual([

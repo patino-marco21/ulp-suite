@@ -74,6 +74,8 @@ export interface AssociateItem {
   password?: string
   /** The site the login is known from (optional): the account's password THERE identifies the person. */
   site?: string
+  /** Also look for changed forms of the login's passwords (one more probe of about 1-3 s): off unless asked for. */
+  variants?: boolean
 }
 
 export interface Candidate {
@@ -146,6 +148,10 @@ export function parseAssociateItem(raw: unknown): { ok: true; item: AssociateIte
     const site = normalizeSite(o.site)
     if (!site) return { ok: false, error: 'site must be a bare host name such as example.com' }
     item.site = site
+  }
+  if (o.variants !== undefined && o.variants !== null) {
+    if (typeof o.variants !== 'boolean') return { ok: false, error: 'variants must be true or false' }
+    if (o.variants) item.variants = true
   }
   return { ok: true, item }
 }
@@ -590,11 +596,13 @@ export async function associateLogin(
     }
   })
 
-  // 3b. Changed forms: the same word with other digits, symbols or capitals. Only the login's passwords that have a word and that fewer than 300 logins use exactly are
+  // 3b. Changed forms (only when asked for: measured on 128 random logins, the probe ran on 56% of them, took a median 2.6 s and added a low entry in 5, so a list
+  // does not pay for it): the same word written alone or between symbols, because the text index cuts a word at symbols and keeps digits that touch it (the word
+  // `sommerwind` with the number stuck to it is one token, and a prefix scan for those takes 20 to 24 s). Only the login's passwords that have a word and that fewer than 300 logins use exactly are
   // followed (the exact answers say which), the rarest first, and only a word that two people or fewer build passwords on counts (measured 2026-11-26: a family of three
   // or more people reached logins that look like the login 2% of the time, a family of one or two people 40%). It finds logins and never raises a level.
   const exact = answers.slice(s1.length)
-  const famPws = basisPws
+  const famPws = !item.variants ? [] : basisPws
     .map((p, i) => ({ p, core: passwordCore(p), n: exact[i].rows === null ? null : exact[i].rows.length }))
     .filter((x): x is { p: string; core: string; n: number } => x.core !== null && x.n !== null && x.n < L.popularityCap)
     .sort((a, b) => a.n - b.n || a.p.localeCompare(b.p))

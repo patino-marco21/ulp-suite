@@ -10,8 +10,9 @@
  *     only the same handle is low and last (a handle counts for nothing);
  *   - a name of 12 characters or more that one address carries, on a login with six sites and no site or password given: it is one person, so the many-sites
  *     rule does not hold its link at low and the weak password link on that address is medium; a name that three addresses carry is held back as before;
- *   - a changed form of a password (the same word, other digits and capitals) finds a login the exact password does not, as a low candidate that does not name
- *     the password, and a word that three people build passwords on finds nobody (the family query runs on a real ClickHouse with the text index);
+ *   - a changed form of a password (the same word set apart by a symbol, other digits and capitals), asked for with `variants`, finds a login the exact password
+ *     does not, as a low candidate that does not name the password; without it nobody is looked for; a word that three people build passwords on finds nobody
+ *     (the family query runs on a real ClickHouse with the text index, which cuts a word at symbols and keeps digits that touch it);
  *   - a request of 10 logins, so the probes of three logins run together (12 queries at once) against a real ClickHouse;
  *   - an ordinary login is counted as before.
  *
@@ -71,12 +72,12 @@ const CROWD_ADDRESSES = [`${CROWD}@mail.test`, `${CROWD}@post.test`, `${CROWD}@g
 // other people build on the second word.
 const FAM = `famuser${N}`
 const FAM_SITE = `fam-${N}.example.test`
-const FAM_PW = `Kestrelwind${N}!`
+const FAM_PW = `Kestrelwind!${N}`
 const FAM_OTHER = `fam.other${N}@mail.test`
-const FAM_OTHER_PW = `kestrelwind${N + 1}`
+const FAM_OTHER_PW = `kestrelwind_${N + 1}`
 const CROWD_FAM = `famcrowd${N}`
-const CROWD_FAM_PW = `Oakwinter${N}1`
-const CROWD_FAM_OTHERS = [1, 2, 3].map(i => ({ login: `oak${i}.person${N}@mail.test`, pw: `oakwinter${N}${i + 1}` }))
+const CROWD_FAM_PW = `Oakwinter!${N}1`
+const CROWD_FAM_OTHERS = [1, 2, 3].map(i => ({ login: `oak${i}.person${N}@mail.test`, pw: `oakwinter_${N}${i + 1}` }))
 
 const results: Array<{ ok: boolean; label: string }> = []
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -267,11 +268,13 @@ async function main(): Promise<number> {
     check('and neither answer had a failed step', (rare.answer?.errors.length ?? 1) === 0 && (crowd.answer?.errors.length ?? 1) === 0, JSON.stringify([rare.answer?.errors, crowd.answer?.errors]))
 
     console.log('4c. A changed form of a password')
-    const fam = await associate({ login: FAM, want: 'email', site: FAM_SITE })
+    const famOff = await associate({ login: FAM, want: 'email', site: FAM_SITE })
+    check('without asking, no changed form is looked for: nobody is found and no variants are counted', (famOff.answer?.candidates.length ?? 1) === 0, JSON.stringify(famOff.answer?.candidates.map(c => c.login)))
+    const fam = await associate({ login: FAM, want: 'email', site: FAM_SITE, variants: true })
     const famCand = fam.answer?.candidates.find(c => c.login === FAM_OTHER)
-    check('a login that only uses the same word with another number and case is found, as low, with the change said and the numbers in the overlap', famCand?.confidence === 'low' && famCand.overlap.variants === 1 && famCand.overlap.passwords === 0 && /changed form of a password of the login/.test(famCand.evidence), JSON.stringify(famCand))
+    check('when asked, a login that only uses the same word with another number and case, set apart by a symbol, is found, as low, with the change said and the numbers in the overlap', famCand?.confidence === 'low' && famCand.overlap.variants === 1 && famCand.overlap.passwords === 0 && /changed form of a password of the login/.test(famCand.evidence), JSON.stringify(famCand))
     check('no answer names the password or its word', !/kestrelwind/i.test(JSON.stringify(fam.json)), '')
-    const famCrowd = await associate({ login: CROWD_FAM, want: 'email', site: FAM_SITE })
+    const famCrowd = await associate({ login: CROWD_FAM, want: 'email', site: FAM_SITE, variants: true })
     check('a word three other people build passwords on finds nobody', (famCrowd.answer?.candidates.length ?? 1) === 0 && (famCrowd.answer?.errors.length ?? 1) === 0, JSON.stringify(famCrowd.answer?.candidates.map(c => c.login)))
 
     console.log('5. Ten logins in one request: the probes of three logins run together on a real ClickHouse')
