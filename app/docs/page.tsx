@@ -672,7 +672,7 @@ export default function DocsPage() {
                   </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <AlertCircle className="h-4 w-4 text-amber-500" />
-                    Low confidence means the same handle only: it may be another person
+                    Low confidence is a weak hint, often the same handle only: it may be another person. A weak password link whose handle shares four letters with the login is raised to medium and carries corroboration
                   </div>
                 </div>
               </CardContent>

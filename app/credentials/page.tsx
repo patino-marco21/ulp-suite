@@ -17,6 +17,7 @@ import {
   Sheet, SheetContent, SheetClose, SheetHeader, SheetTitle, SheetDescription,
 } from "@/components/ui/sheet"
 import { Separator } from "@/components/ui/separator"
+import { LinkedOverviewCard } from "@/components/linked-overview-card"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/useAuth"
 import { TIER_LABELS } from "@/lib/country-tiers"
@@ -298,6 +299,8 @@ function CredentialDetailSheet({
   const [related, setRelated]             = useState<RelatedData | null>(null)
   const [relatedLoading, setRelatedLoading] = useState(false)
   const [relatedError, setRelatedError]     = useState<string | null>(null)
+  // The overview of this login (Linked Logins): everything the table holds and links to it, over the sheet.
+  const [overviewLogin, setOverviewLogin]   = useState<string | null>(null)
 
   // Fetch related credentials whenever the sheet opens on a new credential
   useEffect(() => {
@@ -359,6 +362,7 @@ function CredentialDetailSheet({
   const relatedFailed = related?.failed ?? []
 
   return (
+    <>
     <Sheet open={open} onOpenChange={v => !v && onClose()}>
       <SheetContent
         side="right"
@@ -411,6 +415,18 @@ function CredentialDetailSheet({
               <Mail className="h-3 w-3" />
               Search this email
             </Button>
+            {cred.email && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs gap-1 flex-1 text-muted-foreground hover:text-foreground border border-border/60"
+                onClick={() => setOverviewLogin(cred.email)}
+                title={`Everything the table holds and links to ${cred.email}`}
+              >
+                <Layers className="h-3 w-3" />
+                Overview
+              </Button>
+            )}
             {(cred.domain || cred.email_domain) && (
               <Button
                 size="sm"
@@ -665,6 +681,8 @@ function CredentialDetailSheet({
         </div>
       </SheetContent>
     </Sheet>
+    <LinkedOverviewCard login={overviewLogin} onClose={() => setOverviewLogin(null)} />
+    </>
   )
 }
 

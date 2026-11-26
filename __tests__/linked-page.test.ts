@@ -9,11 +9,13 @@ const panel = read('components/linked-panel.tsx')
 const loginResults = read('components/linked-login-results.tsx')
 const passwordResults = read('components/linked-password-results.tsx')
 const overview = read('components/linked-overview.tsx')
+const overviewHooks = read('components/linked-overview-hooks.ts')
+const credentialsPage = read('app/credentials/page.tsx')
 const card = read('components/linked-overview-card.tsx') + overview
 const guide = read('components/linked-guide.tsx')
 const confidence = read('components/linked-confidence.tsx')
 const sidebar = read('components/app-sidebar.tsx')
-const sources = [page, panel, loginResults, passwordResults, card, guide, confidence]
+const sources = [page, panel, loginResults, passwordResults, card, guide, confidence, overviewHooks]
 
 describe('Linked Logins page', () => {
   test('is in the Search group of the sidebar, below Site Directory, open to every signed-in user, and points at /linked', () => {
@@ -81,8 +83,44 @@ describe('Linked Logins page', () => {
     expect(card).toContain('"/api/lookup/password"')
     expect(card).toContain('reusablePasswords(')
     expect(card).toContain('overviewCsv(')
-    expect(overview).toContain('open(c.login)')
+    expect(overview).toContain('onOpen(c.login)')
+    expect(overview).toContain('onOpen={open}')
     expect(overview).toContain('open(s.login)')
+  })
+
+  test('the overview says what a link adds: the sites of each medium or high linked login that the login lacks, with the site marks', () => {
+    expect(overviewHooks).toContain('"/api/lookup/counted"')
+    expect(overviewHooks).toContain('addedSites(')
+    expect(overviewHooks).toContain('c.confidence !== "low"')
+    expect(overviewHooks).toContain('ADDED_SITES_MAX_LOGINS')
+    expect(overviewHooks).toContain('"/api/lookup/marks"')
+    expect(overview).toContain('useAddedSites(')
+    expect(overview).toContain('useSiteMarks(')
+    expect(overview).toContain('addedTotal')
+    expect(overview).toContain('Also on ')
+  })
+
+  test('a site of the counted group can be used to link the login, and the choice can be dropped', () => {
+    expect(overview).toContain('Link by this site')
+    expect(overview).toContain('narrowTo(s.domain)')
+    expect(overview).toContain('narrowTo("")')
+    expect(overview).toContain('site: effectiveSite')
+  })
+
+  test('the weak hints sit behind a button when something stronger is listed, in the overview and in a list row', () => {
+    expect(overview).toContain('splitHints(')
+    expect(loginResults).toContain('splitHints(')
+    expect(overview).toContain('weaker hint')
+    expect(loginResults).toContain('weaker hint')
+  })
+
+  test('a sharer of a password that is also a linked login carries its confidence', () => {
+    expect(overview).toContain('linkedLevelOf(')
+  })
+
+  test('a credential opens the same overview from its detail sheet', () => {
+    expect(credentialsPage).toContain('LinkedOverviewCard')
+    expect(credentialsPage).toContain('setOverviewLogin(cred.email)')
   })
 
   test('nothing entered goes into the address bar or into browser storage', () => {

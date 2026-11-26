@@ -7,18 +7,16 @@ import { Button } from "@/components/ui/button"
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { SegmentedToggle } from "@/components/segmented-toggle"
 import { Stat } from "@/components/linked-stat"
-import { ConfidenceBadge, ConfidenceLegend } from "@/components/linked-confidence"
+import { ConfidenceBadge, ConfidenceLegend, HandleMatch } from "@/components/linked-confidence"
+import { useAddedSites, useSiteMarks, type Load } from "@/components/linked-overview-hooks"
+import { MarkIcon } from "@/components/site-mark-cell"
 import { useToast } from "@/hooks/use-toast"
 import {
-  buildAssociateBody, classifyLogin, formatDay,
-  type AssociateResultJson, type CountedLoginJson, type PasswordRowJson, type WantChoice,
+  buildAssociateBody, classifyLogin, formatDay, loginKey, splitHints,
+  type AssociateResultJson, type CountedLoginJson, type LinkedCandidate, type PasswordRowJson, type WantChoice,
 } from "@/lib/linked-input"
-import { REUSE_LIMITS, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse, type ReuseGroup } from "@/lib/linked-reuse"
-
-type Load<T> =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; data: T }
+import { REUSE_LIMITS, linkedLevelOf, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse, type ReuseGroup } from "@/lib/linked-reuse"
+import { SITE_MARK_LABELS, markTitle, type SiteMark } from "@/lib/site-marks-input"
 
 const JSON_HEADERS = { "Content-Type": "application/json" }
 
@@ -77,6 +75,56 @@ function Headline({ label, inferred, load, text, onClick }: {
   )
 }
 
+/** The mark of a site (done, skip, to look at) as the Site Counts page keeps it; marks are changed there, not here. */
+function MarkTag({ host, marks }: { host: string; marks: Record<string, SiteMark> }) {
+  const mark = marks[host]
+  if (!mark?.status) return <span className="text-muted-foreground/50">—</span>
+  return (
+    <span className="inline-flex items-center gap-1" title={markTitle(mark)}>
+      <MarkIcon status={mark.status} className="h-3 w-3" />{SITE_MARK_LABELS[mark.status]}
+    </span>
+  )
+}
+
+const ADDED_SITES_SHOWN = 6
+
+function CandidateRow({ c, added, marks, onOpen, onCopy }: {
+  c: LinkedCandidate
+  /** The sites this login has that the searched login does not, once they are known. */
+  added?: string[]
+  marks: Record<string, SiteMark>
+  onOpen: (login: string) => void
+  onCopy: (text: string) => void
+}) {
+  return (
+    <div className="flex items-start gap-3 border-t px-3 py-2 first:border-t-0">
+      <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
+      <div className="min-w-0 flex-1">
+        <div className="break-all font-mono text-xs">{c.login}</div>
+        <div className="mt-0.5 text-[11px] text-muted-foreground">{c.evidence}</div>
+        {added && added.length > 0 && (
+          <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+            <span className="text-muted-foreground">Also on {added.length} more site{added.length === 1 ? "" : "s"}:</span>
+            {added.slice(0, ADDED_SITES_SHOWN).map(site => (
+              <span key={site} className="inline-flex items-center gap-0.5 rounded border px-1 font-mono text-[10px]" title={markTitle(marks[site] ?? null)}>
+                {marks[site]?.status && <MarkIcon status={marks[site].status} className="h-2.5 w-2.5" />}{site}
+              </span>
+            ))}
+            {added.length > ADDED_SITES_SHOWN && <span className="text-muted-foreground">+{added.length - ADDED_SITES_SHOWN} more</span>}
+          </div>
+        )}
+      </div>
+      <HandleMatch letters={c.corroboration} />
+      <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={() => onOpen(c.login)}>
+        <Layers className="mr-1 h-3 w-3" />Open
+      </Button>
+      <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={() => onCopy(c.login)}>
+        <Copy className="h-3 w-3" />
+      </Button>
+    </div>
+  )
+}
+
 /**
  * Everything the table holds and links to one login, in two groups so that a guess never looks like a fact: what is counted from the table, and what is
  * inferred (with its evidence). A strip of three numbers sits above the sections so the answer can be read before scrolling. Every section is its own
@@ -85,10 +133,12 @@ function Headline({ label, inferred, load, text, onClick }: {
  */
 export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOverviewProps) {
   const { toast } = useToast()
-  const [trail, setTrail] = useState<Array<{ login: string; want: WantChoice }>>([{ login, want: lookup?.want ?? "auto" }])
+  // `site` of a step: undefined follows the options of the run that opened the overview, '' means no site, a name links the login by that site.
+  const [trail, setTrail] = useState<Array<{ login: string; want: WantChoice; site?: string }>>([{ login, want: lookup?.want ?? "auto" }])
   const [counted, setCounted] = useState<Load<CountedLoginJson>>({ status: "loading" })
   const [linked, setLinked] = useState<Load<AssociateResultJson>>({ status: "loading" })
   const [reuse, setReuse] = useState<Load<ReuseGroup[]>>({ status: "loading" })
+  const [showWeak, setShowWeak] = useState(false)
   const countedRef = useRef<HTMLDivElement>(null)
   const linkedRef = useRef<HTMLDivElement>(null)
   const reuseRef = useRef<HTMLDivElement>(null)
@@ -96,6 +146,8 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
   const current = trail[trail.length - 1]
   const atFirst = trail.length === 1
   const opts = atFirst ? lookup : undefined
+  const effectiveSite = current.site !== undefined ? current.site : (opts?.site ?? "")
+  const { added, total: addedTotal } = useAddedSites(linked, counted)
 
   // The counted group.
   useEffect(() => {
@@ -118,9 +170,10 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
   useEffect(() => {
     const controller = new AbortController()
     setLinked({ status: "loading" })
+    setShowWeak(false)
     const body = buildAssociateBody([{ login: current.login, kind: classifyLogin(current.login) }], {
       want: current.want,
-      site: opts?.site ?? "",
+      site: effectiveSite,
       password: opts?.password ?? "",
       after: opts?.after ?? null,
       before: opts?.before ?? null,
@@ -136,7 +189,7 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
         setLinked({ status: "error", message: err instanceof Error ? err.message : "Lookup failed" })
       })
     return () => controller.abort()
-  }, [current.login, current.want, opts])
+  }, [current.login, current.want, effectiveSite, opts])
 
   // Password reuse: the other logins that share the passwords this login uses. It waits for the counted group, which says which passwords those are.
   useEffect(() => {
@@ -188,6 +241,11 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
     setTrail(t => t.map((step, i) => (i === t.length - 1 ? { ...step, want: next } : step)))
   }
 
+  /** Link the login by the password it has on one site (the way to a high link); '' drops the site again. */
+  function narrowTo(site: string) {
+    setTrail(t => t.map((step, i) => (i === t.length - 1 ? { ...step, site } : step)))
+  }
+
   function jump(ref: RefObject<HTMLDivElement | null>) {
     ref.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
@@ -209,7 +267,8 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
 
   const data = counted.status === "ready" ? counted.data : null
   const atLeast = data?.capped ? "at least " : ""
-  const headline = overviewHeadline(data, linked.status === "ready" ? linked.data : null, reuse.status === "ready" ? reuse.data : null)
+  const headline = overviewHeadline(data, linked.status === "ready" ? linked.data : null, reuse.status === "ready" ? reuse.data : null, addedTotal)
+  const marks = useSiteMarks(Array.from(new Set([...(data?.top_sites.map(s => s.domain) ?? []), ...Object.values(added).flat()].filter(Boolean))))
   const windowSet = Boolean(opts && (opts.after || opts.before))
   const Title = inDialog ? DialogTitle : "h2"
   const Description = inDialog ? DialogDescription : "p"
@@ -294,6 +353,8 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                           <th className="px-3 py-1.5 font-medium">Seen as</th>
                           <th className="px-3 py-1.5 text-right font-medium">Passwords</th>
                           <th className="px-3 py-1.5 font-medium">Last imported</th>
+                          <th className="px-3 py-1.5 font-medium">Mark</th>
+                          <th className="w-28 px-3 py-1.5" />
                         </tr>
                       </thead>
                       <tbody>
@@ -304,6 +365,16 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                             <td className="px-3 py-1.5 text-muted-foreground">{s.login_types.join(", ") || "—"}</td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{s.passwords}</td>
                             <td className="px-3 py-1.5 text-muted-foreground">{formatDay(s.last_at)}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground"><MarkTag host={s.domain} marks={marks} /></td>
+                            <td className="px-3 py-1.5 text-right">
+                              {s.domain && (effectiveSite === s.domain
+                                ? <span className="text-[10px] text-muted-foreground">linked by this</span>
+                                : (
+                                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Look for linked logins through the password this login has on this site: the sharpest way to a high link" onClick={() => narrowTo(s.domain)}>
+                                    Link by this site
+                                  </Button>
+                                ))}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -359,7 +430,15 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
 
           <section ref={linkedRef} className="flex scroll-mt-2 flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold">Linked identities</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold">Linked identities</h3>
+                {effectiveSite && (
+                  <Badge variant="outline" className="gap-1 text-[10px] font-normal" title="The search starts from the password this login has on that site">
+                    linked by the password on {effectiveSite}
+                    <button type="button" aria-label="Drop the site" className="text-muted-foreground hover:text-foreground" onClick={() => narrowTo("")}>×</button>
+                  </Badge>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-muted-foreground">Look for</span>
                 <div className="w-64">
@@ -380,23 +459,30 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                   <p className="text-sm text-muted-foreground">No linked login found. Try another kind of login above, or a site the login is known from. Heuristics, not proof.</p>
                 ) : (
                   <>
-                    <div className="rounded-lg border">
-                      {linked.data.candidates.map((c, i) => (
-                        <div key={`${i}-${c.login}`} className="flex items-start gap-3 border-t px-3 py-2 first:border-t-0">
-                          <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
-                          <div className="min-w-0 flex-1">
-                            <div className="break-all font-mono text-xs">{c.login}</div>
-                            <div className="mt-0.5 text-[11px] text-muted-foreground">{c.evidence}</div>
+                    {(() => {
+                      const hints = splitHints(linked.data.candidates)
+                      const visible = hints.collapsed && !showWeak ? hints.strong : linked.data.candidates
+                      return (
+                        <>
+                          {!hints.collapsed && hints.strong.length === 0 && (
+                            <p className="text-[11px] text-muted-foreground">Only weak hints: nothing ties these to the login but a shared handle or a password many logins use.</p>
+                          )}
+                          <div className="rounded-lg border">
+                            {visible.map((c, i) => (
+                              <CandidateRow key={`${i}-${c.login}`} c={c} added={added[loginKey(c.login)]} marks={marks} onOpen={open} onCopy={copy} />
+                            ))}
                           </div>
-                          <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={() => open(c.login)}>
-                            <Layers className="mr-1 h-3 w-3" />Open
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-5 w-5 shrink-0" title="Copy login" onClick={() => copy(c.login)}>
-                            <Copy className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
+                          {hints.collapsed && (
+                            <button type="button" className="self-start text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => setShowWeak(v => !v)}>
+                              {showWeak ? "Hide the weaker hints" : `Show ${hints.weak.length} weaker hint${hints.weak.length === 1 ? "" : "s"}`}
+                            </button>
+                          )}
+                        </>
+                      )
+                    })()}
+                    {Object.values(added).some(list => list.length > 0) && (
+                      <p className="text-[10px] text-muted-foreground">Added sites compare the top 20 sites of each login, so a login with more sites may be shown one it has.</p>
+                    )}
                     <ConfidenceLegend />
                   </>
                 )}
@@ -428,6 +514,10 @@ export function LinkedOverview({ login, lookup, inDialog = false }: LinkedOvervi
                   g.sharers.map(s => (
                     <div key={s.login} className="flex items-center gap-3 border-t px-3 py-1.5 text-xs first:border-t-0">
                       <span className="min-w-0 flex-1 break-all font-mono">{s.login}</span>
+                      {linked.status === "ready" && (() => {
+                        const level = linkedLevelOf(linked.data.candidates, s.login)
+                        return level ? <ConfidenceBadge confidence={level} /> : null
+                      })()}
                       <span className="shrink-0 text-muted-foreground">{s.loginType || "—"} · {s.sites} site{s.sites === 1 ? "" : "s"}</span>
                       <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={() => open(s.login)}>
                         <Layers className="mr-1 h-3 w-3" />Open

@@ -4,8 +4,8 @@ import { useState } from "react"
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, KeyRound, Layers, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ConfidenceBadge } from "@/components/linked-confidence"
-import { filterCandidates, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
+import { ConfidenceBadge, HandleMatch } from "@/components/linked-confidence"
+import { filterCandidates, splitHints, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
 
 interface LinkedLoginBlockProps {
   row: LinkedRow
@@ -21,6 +21,7 @@ interface LinkedLoginBlockProps {
  */
 export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLoginBlockProps) {
   const [open, setOpen] = useState(false)
+  const [showWeak, setShowWeak] = useState(false)
 
   if ("failed" in row) {
     return (
@@ -35,6 +36,9 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
   const r = row.result
   const shown = filterCandidates(r.candidates, filter)
   const best = shown[0]
+  // Under "All" the weak hints sit behind a button when something stronger is listed; a confidence filter already chose what to show.
+  const hints = splitHints(shown)
+  const listed = filter === "all" && hints.collapsed && !showWeak ? hints.strong : shown
   const hasDetail = shown.length > 0 || r.errors.length > 0 || r.login_sites.length > 0
 
   return (
@@ -93,13 +97,14 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
               {r.anchored ? ". Narrowed by the site or password given, so the matches are tighter." : ""}
             </div>
           )}
-          {shown.map((c, i) => (
+          {listed.map((c, i) => (
             <div key={`${i}-${c.login}`} className="flex items-start gap-3 px-4 py-2 border-t first:border-t-0 hover:bg-muted/20">
               <ConfidenceBadge confidence={c.confidence} className="mt-0.5" />
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs break-all">{c.login}</div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">{c.evidence}</div>
               </div>
+              <HandleMatch letters={c.corroboration} />
               <Button size="sm" variant="ghost" className="h-6 text-[11px] shrink-0" title="Open the overview of this login" onClick={() => onOverview(c.login)}>
                 <Layers className="mr-1 h-3 w-3" />Open
               </Button>
@@ -108,6 +113,13 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLogi
               </Button>
             </div>
           ))}
+          {filter === "all" && hints.collapsed && (
+            <div className="px-4 py-1.5 text-[11px] border-t bg-muted/20">
+              <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => setShowWeak(v => !v)}>
+                {showWeak ? "Hide the weaker hints" : `Show ${hints.weak.length} weaker hint${hints.weak.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          )}
           {r.candidates_total > r.candidates.length && (
             <div className="px-4 py-1.5 text-[10px] text-muted-foreground border-t bg-muted/20">
               Showing the {r.candidates.length} strongest of {r.candidates_total} candidates

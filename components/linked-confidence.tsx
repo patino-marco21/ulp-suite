@@ -10,7 +10,7 @@ export const CONFIDENCE_CLASS: Record<Confidence, string> = {
 /** What each level means in the words of the evidence (lib/login-association.ts, confidenceOf): the password shared by few logins is the strong signal. */
 export const CONFIDENCE_MEANING: Record<Confidence, string> = {
   high: "a password almost nobody else uses ties them together",
-  medium: "they share a password that only a few logins use",
+  medium: "they share a password that only a few logins use, or a shared password and a matching handle",
   low: "a weak hint, often only the same handle, which may be another person",
 }
 
@@ -19,6 +19,19 @@ export function ConfidenceBadge({ confidence, className = "" }: { confidence: Co
     <Badge variant="outline" title={`${confidence}: ${CONFIDENCE_MEANING[confidence]}`} className={`text-[10px] shrink-0 ${CONFIDENCE_CLASS[confidence]} ${className}`}>
       {confidence}
     </Badge>
+  )
+}
+
+/** Shown beside a link that its handle corroborates: the letters the two logins have in common (lib/login-association.ts, sharedLetters). */
+export function HandleMatch({ letters }: { letters?: string }) {
+  if (!letters) return null
+  return (
+    <span
+      title={`The handle shares "${letters}" with the login: a second sign that the two belong together`}
+      className="mt-0.5 shrink-0 rounded border border-green-500/30 px-1 text-[10px] text-green-500"
+    >
+      handle matches
+    </span>
   )
 }
 
