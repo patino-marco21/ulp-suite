@@ -176,7 +176,6 @@ export function SitesTab({ data, site, marks, onRows, onSite, onNarrow }: SitesT
             <tr>
               <th className={TABLE.th}>Site</th>
               <th className={TABLE.thRight}>Rows</th>
-              <th className={TABLE.thRight}>Passwords</th>
               <th className={TABLE.th}>Last imported</th>
               <th className={TABLE.th}>Mark</th>
               <th className="w-36 px-3 py-2" />
@@ -187,10 +186,11 @@ export function SitesTab({ data, site, marks, onRows, onSite, onNarrow }: SitesT
               <tr key={s.domain} {...(s.domain ? rowButton(() => onSite(s.domain), `Show the rows on ${s.domain}`) : {})} className={s.domain ? TABLE.rowOpen : TABLE.row}>
                 <td className={TABLE.td}>
                   <span className="inline-flex items-center gap-1.5 font-mono font-medium">{s.domain || "(no site)"}{s.domain && <SiteLink host={s.domain} />}</span>
-                  {s.login_types.length > 0 && <div className="text-xs text-muted-foreground">seen as {s.login_types.join(", ")}</div>}
+                  <div className="text-xs text-muted-foreground">
+                    {s.passwords} password{s.passwords === 1 ? "" : "s"}{s.login_types.length > 0 ? `, seen as ${s.login_types.join(", ")}` : ""}
+                  </div>
                 </td>
                 <td className={TABLE.tdRight}>{s.rows.toLocaleString()}</td>
-                <td className={TABLE.tdRight}>{s.passwords}</td>
                 <td className={`${TABLE.td} text-muted-foreground`}>{formatDay(s.last_at)}</td>
                 <td className={`${TABLE.td} text-muted-foreground`}><MarkTag host={s.domain} marks={marks} /></td>
                 <td className={`${TABLE.td} text-right`}>
@@ -244,8 +244,8 @@ function Sharers({ password, reuse, linked, onOpen }: { password: string; reuse:
         {groups.map(({ lead: s, others }) => {
           const level = linked.status === "ready" ? linkedLevelOf(linked.data.candidates, s.login) : null
           return (
-            <div key={s.login} {...rowButton(() => onOpen(s.login), `Open the overview of ${s.login}`)} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-[13px] hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none">
-              <div className="min-w-0 flex-1">
+            <div key={s.login} {...rowButton(() => onOpen(s.login), `Open the overview of ${s.login}`)} className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px] hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none">
+              <div className="min-w-[14rem] flex-1">
                 <span className="break-all font-mono">{s.login}</span>
                 <AliasLine aliases={others.map(o => o.login)} onOpen={onOpen} />
               </div>

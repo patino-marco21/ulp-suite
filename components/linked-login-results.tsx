@@ -54,12 +54,12 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: 
           onClick={() => hasDetail && setOpen(o => !o)}
           aria-expanded={hasDetail ? open : undefined}
           title={hasDetail ? (open ? "Hide the linked logins" : "Show every linked login and why it was suggested") : undefined}
-          className={`flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:bg-muted/40 ${hasDetail ? "cursor-pointer hover:bg-muted/40" : "cursor-default"}`}
+          className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:bg-muted/40 ${hasDetail ? "cursor-pointer hover:bg-muted/40" : "cursor-default"}`}
         >
           {shown.length > 0
             ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
             : <XCircle className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="flex min-w-0 flex-1 basis-0 items-center gap-1.5">
+          <span className="flex min-w-[11rem] flex-1 basis-[11rem] items-center gap-1.5">
             <span className="truncate font-mono text-sm" title={r.login}>{r.login}</span>
             {row.withPassword && (
               <span className="shrink-0 text-muted-foreground" title="Looked up with the password written after it">
@@ -68,14 +68,14 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: 
             )}
           </span>
           {best ? (
-            <span className="flex min-w-0 flex-[1.2] basis-0 items-center gap-2">
+            <span className="flex min-w-[15rem] flex-[1.2] basis-[15rem] items-center gap-2">
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate font-mono text-sm" title={best.login}>{best.login}</span>
               <ConfidenceBadge confidence={best.confidence} />
               {shown.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">+{shown.length - 1} more</span>}
             </span>
           ) : (
-            <span className="flex-[1.2] basis-0 text-sm text-muted-foreground">{filter === "all" ? "no linked login found" : `none at ${filter} confidence`}</span>
+            <span className="min-w-[15rem] flex-[1.2] basis-[15rem] text-sm text-muted-foreground">{filter === "all" ? "no linked login found" : `none at ${filter} confidence`}</span>
           )}
           {r.too_common && (
             <Badge variant="outline" className="shrink-0 text-xs font-normal" title="So many sites and passwords that the matches cannot be tied to one person">too common</Badge>
@@ -86,8 +86,8 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: 
             </Badge>
           )}
           {hasDetail && (open
-            ? <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-            : <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />)}
+            ? <ChevronUp className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+            : <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />)}
         </button>
         <Button type="button" size="sm" variant="outline" className="mr-3 h-7 shrink-0 text-xs" title="Everything the table holds and links to this login" onClick={() => onOverview(r.login)}>
           <Layers className="mr-1 h-3.5 w-3.5" />Overview

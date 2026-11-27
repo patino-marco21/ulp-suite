@@ -67,9 +67,9 @@ function Tile({ id, panelId, selected, guess, question, tile, load, waiting, onS
       onClick={onSelect}
       className={`min-w-0 rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${guess ? "border-dashed" : ""} ${selected ? "border-primary/60 bg-primary/5 ring-1 ring-primary/30" : "hover:bg-muted/40"}`}
     >
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
         <span>{question}</span>
-        {guess && <span title="A guess from shared passwords: each linked login says why it was suggested">a guess</span>}
+        {guess && <span className="italic" title="A guess from shared passwords: each linked login says why it was suggested">a guess</span>}
       </div>
       {load === "loading" && <div className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Checking…</div>}
       {load === "error" && <div className="mt-1.5 text-sm text-destructive">Could not load</div>}
@@ -79,7 +79,7 @@ function Tile({ id, panelId, selected, guess, question, tile, load, waiting, onS
             <span className="text-2xl font-semibold tabular-nums leading-none">{tile.value}</span>
             <span className="text-sm text-muted-foreground">{tile.unit}</span>
           </div>
-          <div className="mt-1 truncate text-xs text-muted-foreground" title={tile.note ?? undefined}>{tile.note ?? waiting ?? " "}</div>
+          <div className="mt-1 text-xs text-muted-foreground">{tile.note ?? waiting ?? " "}</div>
         </>
       )}
     </button>
@@ -282,7 +282,14 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
     ...trail.map((step, i) => ({
       label: step.login,
       mono: true,
-      go: () => { setDetail([]); setPicked(null); setTrail(t => t.slice(0, i + 1)) },
+      // The login the overview is on keeps its tab; an earlier login opens fresh.
+      go: () => {
+        setDetail([])
+        if (i < trail.length - 1) {
+          setPicked(null)
+          setTrail(t => t.slice(0, i + 1))
+        }
+      },
     })),
     ...detail.map((step, i) => ({ label: detailCrumb(step), mono: false, go: () => setDetail(d => d.slice(0, i + 1)) })),
   ]
@@ -341,7 +348,7 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
             <Download className="mr-1.5 h-3.5 w-3.5" />Export CSV
           </Button>
         </div>
-        <div role="tablist" aria-label="What the table holds and links to this login" onKeyDown={onTabsKey} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div role="tablist" aria-label="What the table holds and links to this login" onKeyDown={onTabsKey} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2">
           <Tile id={tabId("linked")} panelId={panelId} selected={!top && tab === "linked"} guess question="Same person?" tile={tiles.linked} load={linked.status} onSelect={() => select("linked")} />
           <Tile id={tabId("sites")} panelId={panelId} selected={!top && tab === "sites"} question="Where it appears" tile={tiles.sites} load={counted.status} onSelect={() => select("sites")} />
           <Tile
