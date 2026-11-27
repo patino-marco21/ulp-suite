@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { AlertTriangle, ChevronRight, Copy, Layers, Link2, X } from "lucide-react"
+import { Fragment, useEffect, useState } from "react"
+import { AlertTriangle, ChevronDown, ChevronRight, Copy, Layers, Link2, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SegmentedToggle } from "@/components/segmented-toggle"
@@ -10,6 +10,7 @@ import { AliasLine, CONFIDENCE_GROUP, ConfidenceBadge, HowSure, LookupNotes } fr
 import { CandidateCard } from "@/components/linked-candidate"
 import { SiteChip, rowButton, stop } from "@/components/linked-click"
 import { Loading, SectionHead, TABLE } from "@/components/linked-ui"
+import { PasswordInline, RowsPanel, SiteInline } from "@/components/linked-rows"
 import { SiteLink } from "@/components/site-link"
 import { MarkIcon } from "@/components/site-mark-cell"
 import type { Load } from "@/components/linked-overview-hooks"
@@ -39,12 +40,11 @@ interface LinkedTabProps {
   added: Record<string, string[]>
   marks: Record<string, SiteMark>
   onOpen: (login: string) => void
-  onSite: (login: string, site: string) => void
   onCopy: (text: string) => void
 }
 
 /** The answer: the logins that look like the same person, in the groups of their level, each with its reason. */
-export function LinkedTab({ linked, want, onWant, site, onDropSite, added, marks, onOpen, onSite, onCopy }: LinkedTabProps) {
+export function LinkedTab({ linked, want, onWant, site, onDropSite, added, marks, onOpen, onCopy }: LinkedTabProps) {
   const [showWeak, setShowWeak] = useState(false)
   // A new answer starts with the weak hints folded again.
   useEffect(() => setShowWeak(false), [linked])
@@ -110,7 +110,7 @@ export function LinkedTab({ linked, want, onWant, site, onDropSite, added, marks
                 ) : (
                   <div className="divide-y overflow-hidden rounded-lg border">
                     {list.map((c, i) => (
-                      <CandidateCard key={`${i}-${c.login}`} c={c} added={added[loginKey(c.login)]} marks={marks} onOpen={onOpen} onSite={onSite} onCopy={onCopy} />
+                      <CandidateCard key={`${i}-${c.login}`} c={c} added={added[loginKey(c.login)]} marks={marks} onOpen={onOpen} onCopy={onCopy} />
                     ))}
                   </div>
                 )}
@@ -147,28 +147,45 @@ function MarkTag({ host, marks }: { host: string; marks: Record<string, SiteMark
 
 interface SitesTabProps {
   data: CountedLoginJson
+  login: string
   /** The site the linked-login search starts from, '' for none. */
   site: string
   marks: Record<string, SiteMark>
-  onRows: () => void
-  onSite: (site: string) => void
+  /** The linked logins, so the site can say which of them are on it too. */
+  candidates: LinkedCandidate[]
+  /** The site whose details are open under its row. */
+  openSite: string | null
+  onOpenSite: (site: string | null) => void
   onNarrow: (site: string) => void
+  onOpenLogin: (login: string) => void
+  onCopy: (text: string) => void
 }
 
-/** Where the login is in the table: the rows, and a table of its sites that opens each one. */
-export function SitesTab({ data, site, marks, onRows, onSite, onNarrow }: SitesTabProps) {
+/** Where the login is in the table: the rows, and a table of its sites where each site opens in place. */
+export function SitesTab({ data, login, site, marks, candidates, openSite, onOpenSite, onNarrow, onOpenLogin, onCopy }: SitesTabProps) {
+  const [showRows, setShowRows] = useState(false)
   const atLeast = data.capped ? "at least " : ""
   if (data.rows === 0) return <p className="text-sm text-muted-foreground">The table holds nothing for this login.</p>
+  const toggleRows = () => setShowRows(v => !v)
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-3 gap-2">
-        <Stat label="Rows" value={`${atLeast}${data.rows.toLocaleString()}`} title="Every stored row of this login, newest first" onClick={onRows} />
-        <Stat label="First imported" value={formatDay(data.first_at)} title="The rows of this login, newest first" onClick={onRows} />
-        <Stat label="Last imported" value={formatDay(data.last_at)} title="The rows of this login, newest first" onClick={onRows} />
+        <Stat label="Rows" value={`${atLeast}${data.rows.toLocaleString()}`} title="Show or hide every stored row of this login, newest first" onClick={toggleRows} />
+        <Stat label="First imported" value={formatDay(data.first_at)} title="Show or hide the rows of this login, newest first" onClick={toggleRows} />
+        <Stat label="Last imported" value={formatDay(data.last_at)} title="Show or hide the rows of this login, newest first" onClick={toggleRows} />
       </div>
+      {showRows && (
+        <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-medium">Every stored row of <span className="font-mono">{login}</span></h4>
+            <Button type="button" size="icon" variant="ghost" className="h-6 w-6" title="Close" aria-label="Close the rows" onClick={toggleRows}><X className="h-3.5 w-3.5" /></Button>
+          </div>
+          <RowsPanel query={{ login }} onCopy={onCopy} empty="The table holds no such row." />
+        </div>
+      )}
       <SectionHead
         title="Sites"
-        hint="Counts cover all time. Press a site for its rows, its counts and its mark. Link by this site looks for logins that share the password this login has there: the sharpest way to a high link."
+        hint="Counts cover all time. Press a site to open its rows, its counts and the linked logins on it, right here. Link by this site looks for logins that share the password this login has there: the sharpest way to a high link."
       />
       <div className={TABLE.wrap}>
         <table className={TABLE.table}>
@@ -182,28 +199,41 @@ export function SitesTab({ data, site, marks, onRows, onSite, onNarrow }: SitesT
             </tr>
           </thead>
           <tbody>
-            {data.top_sites.map(s => (
-              <tr key={s.domain} {...(s.domain ? rowButton(() => onSite(s.domain), `Show the rows on ${s.domain}`) : {})} className={s.domain ? TABLE.rowOpen : TABLE.row}>
-                <td className={TABLE.td}>
-                  <span className="inline-flex items-center gap-1.5 font-mono font-medium">{s.domain || "(no site)"}{s.domain && <SiteLink host={s.domain} />}</span>
-                  <div className="text-xs text-muted-foreground">
-                    {s.passwords} password{s.passwords === 1 ? "" : "s"}{s.login_types.length > 0 ? `, seen as ${s.login_types.join(", ")}` : ""}
-                  </div>
-                </td>
-                <td className={TABLE.tdRight}>{s.rows.toLocaleString()}</td>
-                <td className={`${TABLE.td} text-muted-foreground`}>{formatDay(s.last_at)}</td>
-                <td className={`${TABLE.td} text-muted-foreground`}><MarkTag host={s.domain} marks={marks} /></td>
-                <td className={`${TABLE.td} text-right`}>
-                  {s.domain && (site === s.domain
-                    ? <span className="text-xs text-muted-foreground">linked by this</span>
-                    : (
-                      <Button size="sm" variant="outline" className="h-7 text-xs" title="Look for linked logins through the password this login has on this site: the sharpest way to a high link" onClick={e => { stop(e); onNarrow(s.domain) }}>
-                        <Link2 className="mr-1 h-3.5 w-3.5" />Link by this site
-                      </Button>
-                    ))}
-                </td>
-              </tr>
-            ))}
+            {data.top_sites.map(s => {
+              const open = s.domain !== "" && openSite === s.domain
+              return (
+                <Fragment key={s.domain}>
+                  <tr {...(s.domain ? { ...rowButton(() => onOpenSite(open ? null : s.domain), `${open ? "Close" : "Open"} the rows on ${s.domain}`), "aria-expanded": open } : {})} className={s.domain ? TABLE.rowOpen : TABLE.row}>
+                    <td className={TABLE.td}>
+                      <span className="inline-flex items-center gap-1.5 font-mono font-medium">
+                        {s.domain && (open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />)}
+                        {s.domain || "(no site)"}{s.domain && <SiteLink host={s.domain} />}
+                      </span>
+                      <div className="text-xs text-muted-foreground">
+                        {s.passwords} password{s.passwords === 1 ? "" : "s"}{s.login_types.length > 0 ? `, seen as ${s.login_types.join(", ")}` : ""}
+                      </div>
+                    </td>
+                    <td className={TABLE.tdRight}>{s.rows.toLocaleString()}</td>
+                    <td className={`${TABLE.td} text-muted-foreground`}>{formatDay(s.last_at)}</td>
+                    <td className={`${TABLE.td} text-muted-foreground`}><MarkTag host={s.domain} marks={marks} /></td>
+                    <td className={`${TABLE.td} text-right`}>
+                      {s.domain && (site === s.domain
+                        ? <span className="text-xs text-muted-foreground">linked by this</span>
+                        : (
+                          <Button size="sm" variant="outline" className="h-7 text-xs" title="Look for linked logins through the password this login has on this site: the sharpest way to a high link" onClick={e => { stop(e); onNarrow(s.domain) }}>
+                            <Link2 className="mr-1 h-3.5 w-3.5" />Link by this site
+                          </Button>
+                        ))}
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr className="border-t bg-muted/20">
+                      <td colSpan={5} className="px-4 py-3"><SiteInline login={login} site={s.domain} candidates={candidates} onOpenLogin={onOpenLogin} onCopy={onCopy} /></td>
+                    </tr>
+                  )}
+                </Fragment>
+              )
+            })}
           </tbody>
         </table>
         {data.sites > data.top_sites.length && (
@@ -218,11 +248,12 @@ export function SitesTab({ data, site, marks, onRows, onSite, onNarrow }: SitesT
 
 interface PasswordsTabProps {
   data: CountedLoginJson
+  login: string
   reuse: Load<ReuseGroup[]>
   /** The linked logins, so a login that shares a password carries its level. */
   linked: Load<AssociateResultJson>
   marks: Record<string, SiteMark>
-  onPassword: (password: string) => void
+  /** A site of the login was pressed: the Sites tab with that site open. */
   onSite: (site: string) => void
   onOpen: (login: string) => void
   onCopy: (text: string) => void
@@ -263,7 +294,8 @@ function Sharers({ password, reuse, linked, onOpen }: { password: string; reuse:
 }
 
 /** The passwords of the login, one card each, with who else uses it right under it: the two used to be far apart. */
-export function PasswordsTab({ data, reuse, linked, marks, onPassword, onSite, onOpen, onCopy }: PasswordsTabProps) {
+export function PasswordsTab({ data, login, reuse, linked, marks, onSite, onOpen, onCopy }: PasswordsTabProps) {
+  const [openPassword, setOpenPassword] = useState<string | null>(null)
   // A password written after the login is checked even when the table holds none for it: it gets a card of its own.
   const known = new Set(data.password_list.map(p => p.password))
   const given: CountedPasswordJson[] = reuse.status === "ready"
@@ -273,10 +305,12 @@ export function PasswordsTab({ data, reuse, linked, marks, onPassword, onSite, o
   if (cards.length === 0) return <p className="text-sm text-muted-foreground">The table holds no password for this login.</p>
   return (
     <div className="flex flex-col gap-4">
-      <SectionHead title="Passwords it uses" hint="Press a password for who else uses it and where. A password only a few logins share points to one person; a common one means nothing." />
-      {cards.map(p => (
+      <SectionHead title="Passwords it uses" hint="Who else uses each password is listed under it. Press a password for what the table holds on it and where this login uses it. A password only a few logins share points to one person; a common one means nothing." />
+      {cards.map(p => {
+        const open = openPassword === p.password
+        return (
         <div key={p.password} className="overflow-hidden rounded-lg border">
-          <div {...rowButton(() => onPassword(p.password), "Show who else uses this password")} className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none">
+          <div {...{ ...rowButton(() => setOpenPassword(open ? null : p.password), `${open ? "Close" : "Open"} what the table holds on this password`), "aria-expanded": open }} className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none">
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="break-all font-mono text-sm font-medium">{p.password}</span>
@@ -292,11 +326,13 @@ export function PasswordsTab({ data, reuse, linked, marks, onPassword, onSite, o
                 <div className="text-xs text-muted-foreground">The password you wrote after the login: the table holds no row of this login with it.</div>
               )}
             </div>
-            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            {open ? <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
           </div>
+          {open && <div className="border-t px-4 py-3"><PasswordInline login={login} password={p.password} onCopy={onCopy} /></div>}
           <div className="border-t bg-muted/20 px-4 py-2.5"><Sharers password={p.password} reuse={reuse} linked={linked} onOpen={onOpen} /></div>
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

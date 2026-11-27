@@ -1,11 +1,12 @@
 "use client"
 
-import { AlertTriangle, Layers, Link2 } from "lucide-react"
+import { Fragment, useState } from "react"
+import { AlertTriangle, Layers } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Stat } from "@/components/linked-stat"
 import { SiteChip, rowButton, stop } from "@/components/linked-click"
+import { PeekRows } from "@/components/linked-rows"
 import { Loading, SectionHead, TABLE } from "@/components/linked-ui"
-import type { OverviewTarget } from "@/components/linked-overview-card"
 import { formatDay, type CountedPasswordSummaryJson, type PasswordRowJson } from "@/lib/linked-input"
 
 export type PasswordViewState =
@@ -21,16 +22,17 @@ export type SummaryState =
 interface LinkedPasswordResultsProps {
   view: PasswordViewState
   summary: SummaryState
-  onOverview: (login: string) => void
-  /** Open the overview of a login with a view of its stored data (a site pressed) on top. */
-  onDetail: (target: OverviewTarget) => void
+  /** Open the overview of the login of a row, as the screen of the page. */
+  onOverview: (row: PasswordRowJson) => void
   /** The same password, looked up on one site only. */
   onNarrowSite: (site: string) => void
-  onFindLinked: (row: PasswordRowJson) => void
+  onCopy: (text: string) => void
 }
 
 /** What a password opens: the counted summary of everything that uses it, then the logins that use it. */
-export function LinkedPasswordResults({ view, summary, onOverview, onDetail, onNarrowSite, onFindLinked }: LinkedPasswordResultsProps) {
+export function LinkedPasswordResults({ view, summary, onOverview, onNarrowSite, onCopy }: LinkedPasswordResultsProps) {
+  // A site pressed in a row opens the rows of that login on it, right under the row.
+  const [peek, setPeek] = useState<{ login: string; site: string } | null>(null)
   const summaryAtLeast = summary.status === "ready" && summary.data.capped ? "at least " : ""
   return (
     <div className="flex flex-col gap-3">
@@ -97,31 +99,37 @@ export function LinkedPasswordResults({ view, summary, onOverview, onDetail, onN
                     <th className={TABLE.thRight}>Sites</th>
                     <th className={TABLE.th}>Seen on</th>
                     <th className={TABLE.thRight}>Rows</th>
-                    <th className="w-56 px-3 py-2" />
+                    <th className="w-32 px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {view.rows.map((row, i) => (
-                    <tr key={`${i}-${row.login}`} {...rowButton(() => onOverview(row.login), `Open the overview of ${row.login}`)} className={TABLE.rowOpen}>
-                      <td className={`${TABLE.td} max-w-[240px] truncate font-mono font-medium`} title={row.login}>{row.login}</td>
-                      <td className={`${TABLE.td} text-muted-foreground`}>{row.login_type || "—"}</td>
-                      <td className={TABLE.tdRight}>{row.sites}</td>
-                      <td className={TABLE.td}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {row.domains.map(d => <SiteChip key={d} site={d} onOpen={site => onDetail({ login: row.login, detail: { kind: "rows", login: row.login, site } })} />)}
-                          {row.sites > row.domains.length && <span className="text-xs text-muted-foreground">+{row.sites - row.domains.length} more</span>}
-                        </div>
-                      </td>
-                      <td className={TABLE.tdRight}>{row.rows}</td>
-                      <td className={`${TABLE.td} whitespace-nowrap text-right`}>
-                        <Button size="sm" variant="outline" className="mr-1.5 h-7 text-xs" title="Everything the table holds and links to this login" onClick={e => { stop(e); onOverview(row.login) }}>
-                          <Layers className="mr-1 h-3.5 w-3.5" />Overview
-                        </Button>
-                        <Button size="sm" variant="ghost" className="h-7 text-xs" title="Look this login up as a login, pinned to its site when it has only one" onClick={e => { stop(e); onFindLinked(row) }}>
-                          <Link2 className="mr-1 h-3.5 w-3.5" />Find linked
-                        </Button>
-                      </td>
-                    </tr>
+                    <Fragment key={`${i}-${row.login}`}>
+                      <tr {...rowButton(() => onOverview(row), `Open the overview of ${row.login}`)} className={TABLE.rowOpen}>
+                        <td className={`${TABLE.td} max-w-[240px] truncate font-mono font-medium`} title={row.login}>{row.login}</td>
+                        <td className={`${TABLE.td} text-muted-foreground`}>{row.login_type || "—"}</td>
+                        <td className={TABLE.tdRight}>{row.sites}</td>
+                        <td className={TABLE.td}>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {row.domains.map(d => (
+                              <SiteChip key={d} site={d} active={peek?.login === row.login && peek.site === d} onOpen={site => setPeek(p => (p?.login === row.login && p.site === site ? null : { login: row.login, site }))} />
+                            ))}
+                            {row.sites > row.domains.length && <span className="text-xs text-muted-foreground">+{row.sites - row.domains.length} more</span>}
+                          </div>
+                        </td>
+                        <td className={TABLE.tdRight}>{row.rows}</td>
+                        <td className={`${TABLE.td} whitespace-nowrap text-right`}>
+                          <Button size="sm" variant="outline" className="h-7 text-xs" title="Everything the table holds and links to this login, looked up for the other kind of login and pinned to its site when it has only one" onClick={e => { stop(e); onOverview(row) }}>
+                            <Layers className="mr-1 h-3.5 w-3.5" />Overview
+                          </Button>
+                        </td>
+                      </tr>
+                      {peek?.login === row.login && (
+                        <tr className="border-t bg-muted/20">
+                          <td colSpan={6} className="px-4 py-3"><PeekRows login={row.login} site={peek.site} onCopy={onCopy} onClose={() => setPeek(null)} /></td>
+                        </tr>
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

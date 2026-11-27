@@ -7,25 +7,25 @@ import { Button } from "@/components/ui/button"
 import { ConfidenceBadge, LookupNotes } from "@/components/linked-confidence"
 import { CandidateCard } from "@/components/linked-candidate"
 import { SiteChip } from "@/components/linked-click"
-import type { OverviewTarget } from "@/components/linked-overview-card"
+import { PeekRows } from "@/components/linked-rows"
 import { filterCandidates, splitHints, type ConfidenceFilter, type LinkedRow } from "@/lib/linked-input"
 
 interface LinkedLoginBlockProps {
   row: LinkedRow
   filter: ConfidenceFilter
   onCopy: (text: string, label: string) => void
-  /** Opens the overview card of this login (fetched on demand, so a list of 100 does not open 100). */
+  /** Opens the overview of a login as the screen of the page (fetched on demand, so a list of 100 does not open 100). */
   onOverview: (login: string) => void
-  /** Open the overview of a login with a view of its stored data (a site pressed) on top. */
-  onDetail: (target: OverviewTarget) => void
 }
 
 /**
  * One login of the run, on one line: the login, the best login linked to it with how sure that is, and how many more there are. The line opens into the
  * candidates with their evidence; Overview opens everything the table holds on the login.
  */
-export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: LinkedLoginBlockProps) {
+export function LinkedLoginBlock({ row, filter, onCopy, onOverview }: LinkedLoginBlockProps) {
   const [open, setOpen] = useState(false)
+  // A site pressed in "Known from" opens the rows of the login on it right under the chips.
+  const [peek, setPeek] = useState<string | null>(null)
   const [showWeak, setShowWeak] = useState(false)
 
   if ("failed" in row) {
@@ -100,11 +100,12 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: 
             <div className="flex flex-wrap items-center gap-1.5 border-b bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
               <span>Known from</span>
               {r.login_sites.map(site => (
-                <SiteChip key={site} site={site} onOpen={s => onDetail({ login: r.login, detail: { kind: "site", login: r.login, site: s } })} />
+                <SiteChip key={site} site={site} active={peek === site} onOpen={s => setPeek(p => (p === s ? null : s))} />
               ))}
               {r.anchored && <span>Narrowed by the site or password given, so the matches are tighter.</span>}
             </div>
           )}
+          {peek && <div className="border-b px-4 py-3"><PeekRows login={r.login} site={peek} onCopy={text => onCopy(text, "Password")} onClose={() => setPeek(null)} /></div>}
           {((r.held_low ?? 0) > 0 || (r.common_passwords ?? 0) > 0 || r.rare_handle) && (
             <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-2">
               <LookupNotes heldLow={r.held_low} commonPasswords={r.common_passwords} rareHandle={r.rare_handle} />
@@ -112,7 +113,7 @@ export function LinkedLoginBlock({ row, filter, onCopy, onOverview, onDetail }: 
           )}
           <div className="divide-y">
             {listed.map((c, i) => (
-              <CandidateCard key={`${i}-${c.login}`} c={c} onOpen={onOverview} onCopy={login => onCopy(login, "Login")} />
+              <CandidateCard key={`${i}-${c.login}`} c={c} onOpen={onOverview} onCopy={text => onCopy(text, text === c.login ? "Login" : "Password")} />
             ))}
           </div>
           {filter === "all" && hints.collapsed && (

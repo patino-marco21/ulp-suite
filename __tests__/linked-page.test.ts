@@ -66,7 +66,9 @@ describe('Linked Logins page', () => {
     expect(panel).toContain('buildPasswordBody(')
     expect(panel).toContain('"/api/lookup/counted"')
     expect(panel).not.toContain('type="password"')
-    expect(passwordResults).toContain('onFindLinked')
+    expect(passwordResults).toContain('onOverview(row)')
+    expect(panel).toContain('openRow(')
+    expect(passwordResults).not.toContain('onFindLinked')
   })
 
   test('the overview card asks the counted route, per row, on demand, and says it counts all time', () => {
@@ -141,7 +143,8 @@ describe('Linked Logins page', () => {
   })
 
   test('one login opens its overview in the page, a list is checked one by one, and Ctrl+Enter looks up', () => {
-    expect(panel).toContain('<LinkedOverview key={single.id}')
+    expect(panel).toContain('const shown = opened ?? single!')
+    expect(panel).toContain('<LinkedOverview')
     expect(panel).toContain('entries.length === 1')
     expect(panel).toContain('void runEntries(entries, [])')
     expect(panel).toContain('e.ctrlKey || e.metaKey')
@@ -173,6 +176,28 @@ describe('Linked Logins page', () => {
     expect(guide).toContain('An e-mail address')
     expect(guide).toContain('A password')
     expect(panel).toContain('<LinkedGuide mode=')
+  })
+
+  test('one screen per login: no popup and no drill-down screen on the page, everything else opens in place, and Back returns to results that were kept', () => {
+    // The page never opens the overview card, and the overview has no stack of views on top of it.
+    expect(panel).not.toContain('LinkedOverviewCard')
+    expect(panel).not.toContain('Dialog')
+    expect(overview).not.toContain('DetailStep')
+    expect(overview).not.toContain('LinkedDetailView')
+    expect(existsSync(join(root, 'components/linked-detail.tsx'))).toBe(false)
+    // A site opens under its row, a password under its card, a chip under its row or card.
+    expect(overview).toContain('openSite')
+    expect(overview).toContain('<SiteInline')
+    expect(overview).toContain('<PasswordInline')
+    expect(candidate).toContain('<PeekRows')
+    expect(loginResults).toContain('<PeekRows')
+    expect(passwordResults).toContain('<PeekRows')
+    // The results are hidden, not unmounted, while an overview is open; Back restores where they were scrolled to.
+    expect(panel).toContain('opened ? "hidden" : ""')
+    expect(panel).toContain('resultsScroll')
+    expect(overview).toContain('onExit')
+    // Going Back to a login does not search again.
+    expect(overview).toContain('cache.current.get(')
   })
 
   test('login:password lines: the password stays with its login, the row says it was used, the box says what was recognized, and the guide explains it', () => {

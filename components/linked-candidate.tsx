@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, Copy, Globe, KeyRound, Layers, Shuffle, User
 import { Button } from "@/components/ui/button"
 import { AliasLine, CONFIDENCE_EDGE, ConfidenceBadge } from "@/components/linked-confidence"
 import { SiteChip, rowButton, stop } from "@/components/linked-click"
+import { PeekRows } from "@/components/linked-rows"
 import type { LinkedCandidate, LinkedOverlap } from "@/lib/linked-input"
 import type { SiteMark } from "@/lib/site-marks-input"
 
@@ -40,17 +41,18 @@ interface CandidateCardProps {
   added?: string[]
   marks?: Record<string, SiteMark>
   onOpen: (login: string) => void
-  /** A site of this linked login was pressed: its rows there. Without it the sites are not listed. */
-  onSite?: (login: string, site: string) => void
-  onCopy: (login: string) => void
+  /** Copies the text it is given: the login, or a password in the rows of a site opened under the card. */
+  onCopy: (text: string) => void
 }
 
 /**
  * One linked login, the same everywhere it is shown (the overview, a list row, a lookup): the level, the login, one sentence of why, the numbers as chips, and
  * the technical evidence a press away. The whole card opens the overview of the login.
  */
-export function CandidateCard({ c, added, marks = {}, onOpen, onSite, onCopy }: CandidateCardProps) {
+export function CandidateCard({ c, added, marks = {}, onOpen, onCopy }: CandidateCardProps) {
   const [details, setDetails] = useState(false)
+  // A site pressed opens the rows of this login on it right here, under the card.
+  const [peek, setPeek] = useState<string | null>(null)
   return (
     <div {...rowButton(() => onOpen(c.login), `Open the overview of ${c.login}`)} className={`flex cursor-pointer flex-wrap items-start gap-x-3 gap-y-2 border-l-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none ${CONFIDENCE_EDGE[c.confidence]}`}>
       <div className="flex min-w-[15rem] flex-1 flex-col gap-1.5">
@@ -61,15 +63,16 @@ export function CandidateCard({ c, added, marks = {}, onOpen, onSite, onCopy }: 
         {c.reason && <p className="text-[13px] leading-snug text-foreground/90">{c.reason}</p>}
         <OverlapChips overlap={c.overlap} />
         <AliasLine aliases={c.aliases} onOpen={onOpen} />
-        {onSite && added && added.length > 0 && (
+        {added && added.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 text-xs">
             <span className="text-muted-foreground">Also on {count(added.length, "more site")}:</span>
             {added.slice(0, ADDED_SITES_SHOWN).map(site => (
-              <SiteChip key={site} site={site} mark={marks[site]} onOpen={s => onSite(c.login, s)} />
+              <SiteChip key={site} site={site} mark={marks[site]} active={peek === site} onOpen={s => setPeek(p => (p === s ? null : s))} />
             ))}
             {added.length > ADDED_SITES_SHOWN && <span className="text-muted-foreground">+{added.length - ADDED_SITES_SHOWN} more</span>}
           </div>
         )}
+        {peek && <PeekRows login={c.login} site={peek} onCopy={onCopy} onClose={() => setPeek(null)} />}
         {c.evidence && (
           <div className="text-xs">
             <button

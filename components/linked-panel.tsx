@@ -13,13 +13,12 @@ import { ImportedWindowFilter, EMPTY_IMPORTED_WINDOW, type ImportedWindowValue }
 import { SegmentedToggle } from "@/components/segmented-toggle"
 import { LinkedLoginBlock } from "@/components/linked-login-results"
 import { LinkedPasswordResults, type PasswordViewState, type SummaryState } from "@/components/linked-password-results"
-import { LinkedOverviewCard, type OverviewTarget } from "@/components/linked-overview-card"
 import { LinkedOverview, type OverviewLookup } from "@/components/linked-overview"
 import { LinkedGuide } from "@/components/linked-guide"
 import { HowSure } from "@/components/linked-confidence"
 import {
   LINKED_MAX_FILE_BYTES, LINKED_MIN_EVIDENCE_PASSWORD, LINKED_MAX_PER_LIST, LINKED_MAX_SKIPPED_SHOWN, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LIMIT,
-  accountPasswordFor, buildAssociateBody, buildPasswordBody, classifyLogin, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget,
+  accountPasswordFor, buildAssociateBody, buildPasswordBody, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget,
   keepAnswered, kindCounts, linkedCsv, loginKey, parseInputList, passwordCounts, remainingEntries, rowMatches, splitChunks, summarizeRun,
   type AssociateResultJson, type ConfidenceFilter, type CountedPasswordSummaryJson, type InputMode, type LinkedRow, type LoginEntry,
   type PasswordRowJson, type PasswordType, type WantChoice,
@@ -79,8 +78,11 @@ export function LinkedPanel() {
   const [pwLoading, setPwLoading] = useState(false)
   const [pwView, setPwView] = useState<PasswordViewState | null>(null)
   const [pwSummary, setPwSummary] = useState<SummaryState>({ status: "idle" })
-  // the overview card of a login of a list
-  const [overview, setOverview] = useState<OverviewTarget | null>(null)
+  // The overview of a login opened from a list or from a password's logins: it is the screen of the page, with Back to the results, which stay as they were.
+  const [opened, setOpened] = useState<{ id: number; login: string; lookup?: OverviewLookup } | null>(null)
+  const openedId = useRef(0)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const resultsScroll = useRef(0)
   // one login looked up on its own: its overview is shown in the page, with the options of that lookup
   const [single, setSingle] = useState<{ id: number; login: string; lookup: OverviewLookup } | null>(null)
   const singleId = useRef(0)
@@ -124,6 +126,7 @@ export function LinkedPanel() {
 
   /** A single-login overview or a password summary answers the input that was there when it ran: any edit, upload or mode switch must drop it, so a stale answer is never left on screen. */
   function clearStaleViews() {
+    setOpened(null)
     setSingle(null)
     setPwView(null)
     setPwSummary({ status: "idle" })
@@ -207,6 +210,7 @@ export function LinkedPanel() {
   async function runPassword(narrowTo?: string) {
     if (!(narrowTo !== undefined ? isPassword && password !== "" && passwordOneLine && !pwLoading : canRunPassword) || !site.ok) return
     setPwLoading(true)
+    setOpened(null)
     setPwView(null)
     setPwSummary({ status: "loading" })
     const domain = narrowTo ?? site.site
@@ -251,6 +255,7 @@ export function LinkedPanel() {
   /** One login on its own: no list to run, its overview is shown in the page. */
   function startSingle(entry: LoginEntry, lookup: OverviewLookup) {
     singleId.current += 1
+    setOpened(null)
     setRows([])
     setStopped(false)
     setPwView(null)
@@ -267,15 +272,23 @@ export function LinkedPanel() {
     }
   }
 
-  /** "Find linked" on a password row: the login goes into the box, pinned to its only site, looked up for the other kind of login, and its overview opens. */
-  function findLinked(row: PasswordRowJson) {
+  /** A login of the results, as the screen of the page: the results are kept (and where they were scrolled to) for Back. */
+  function openLogin(login: string, lookup?: OverviewLookup) {
+    resultsScroll.current = resultsRef.current?.scrollTop ?? 0
+    openedId.current += 1
+    setOpened({ id: openedId.current, login, lookup })
+  }
+
+  function closeOpened() {
+    setOpened(null)
+    // The results were only hidden, so they are where they were once they show again.
+    requestAnimationFrame(() => { if (resultsRef.current) resultsRef.current.scrollTop = resultsScroll.current })
+  }
+
+  /** A login of a password's results: an e-mail looks for its username, any other login for an e-mail, pinned to its only site (the same as "Find linked" was). */
+  function openRow(row: PasswordRowJson) {
     const target = findLinkedTarget(row)
-    setInputMode("auto")
-    setRawInput(target.login)
-    setWant(target.want)
-    setSiteInput(target.site)
-    setFileName(null)
-    startSingle({ login: target.login, kind: classifyLogin(target.login) }, { want: target.want, site: target.site, password: "", after: importedAfterIso, before: importedBeforeIso })
+    openLogin(target.login, { want: target.want, site: target.site, password: "", after: importedAfterIso, before: importedBeforeIso })
   }
 
   /** Ctrl+Enter looks up; in Password mode Enter does, since a password is one line. */
@@ -499,22 +512,33 @@ export function LinkedPanel() {
         </div>
       </div>
 
-      {/* ── Right panel: results ── */}
+      {/* ── Right panel: results, or the overview of one login in their place ── */}
       <div className="flex min-h-[50vh] min-w-0 flex-1 flex-col md:min-h-0 md:overflow-hidden">
+        {(opened ?? (!isPassword ? single : null)) && (() => {
+          const shown = opened ?? single!
+          return (
+            <LinkedOverview
+              key={shown.id}
+              login={shown.login}
+              lookup={shown.lookup}
+              onExit={opened ? closeOpened : undefined}
+              exitLabel={isPassword ? "Logins of the password" : `The ${rows.length} results`}
+            />
+          )
+        })()}
+        {/* The results stay in the page while an overview is open, so Back finds them as they were. */}
         {isPassword ? (
-          <div className="flex-1 overflow-auto p-4">
+          <div ref={resultsRef} className={`flex-1 overflow-auto p-4 ${opened ? "hidden" : ""}`}>
             {!pwView && !pwLoading && <LinkedGuide mode="password" />}
             {pwLoading && !pwView && (
               <div className="flex h-full items-center justify-center gap-2 text-muted-foreground text-sm">
                 <Loader2 className="h-5 w-5 animate-spin" />Looking for the logins that use it…
               </div>
             )}
-            {pwView && <LinkedPasswordResults view={pwView} summary={pwSummary} onOverview={login => setOverview({ login })} onDetail={setOverview} onNarrowSite={site => void narrowPassword(site)} onFindLinked={findLinked} />}
+            {pwView && <LinkedPasswordResults view={pwView} summary={pwSummary} onOverview={openRow} onNarrowSite={site => void narrowPassword(site)} onCopy={text => copy(text, "Password")} />}
           </div>
-        ) : single ? (
-          <LinkedOverview key={single.id} login={single.login} lookup={single.lookup} />
-        ) : (
-          <div className="flex-1 overflow-auto p-4">
+        ) : !single && (
+          <div ref={resultsRef} className={`flex-1 overflow-auto p-4 ${opened ? "hidden" : ""}`}>
             {rows.length === 0 && !running && <LinkedGuide mode="logins" />}
             {(rows.length > 0 || running) && (
               <div className="flex flex-col gap-3">
@@ -570,7 +594,7 @@ export function LinkedPanel() {
                 )}
                 <div className="flex flex-col gap-2">
                   {visibleRows.map(row => (
-                    <LinkedLoginBlock key={`${rows.indexOf(row)}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={login => setOverview({ login })} onDetail={setOverview} />
+                    <LinkedLoginBlock key={`${rows.indexOf(row)}-${row.login}`} row={row} filter={filter} onCopy={copy} onOverview={login => openLogin(login)} />
                   ))}
                 </div>
               </div>
@@ -578,8 +602,6 @@ export function LinkedPanel() {
           </div>
         )}
       </div>
-
-      <LinkedOverviewCard target={overview} onClose={() => setOverview(null)} />
     </div>
   )
 }

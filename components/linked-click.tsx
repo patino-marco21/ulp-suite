@@ -27,14 +27,15 @@ export function rowButton(onActivate: () => void, label: string) {
 /** A click on something inside a clickable row that must not also be a click on the row. */
 export const stop = (e: MouseEvent) => e.stopPropagation()
 
-/** A site anywhere on the page: pressing it opens the rows and counts of that site. */
-export function SiteChip({ site, onOpen, mark, className = "" }: { site: string; onOpen: (site: string) => void; mark?: SiteMark | null; className?: string }) {
+/** A site anywhere on the page: pressing it opens the rows of that site where it stands. */
+export function SiteChip({ site, onOpen, mark, active = false, className = "" }: { site: string; onOpen: (site: string) => void; mark?: SiteMark | null; /** Its rows are open under it. */ active?: boolean; className?: string }) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={e => { e.stopPropagation(); onOpen(site) }}
       title={mark?.status ? `Show the rows on ${site}\n${markTitle(mark)}` : `Show the rows on ${site}`}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border px-1.5 py-0.5 font-mono text-xs transition-colors hover:border-foreground/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${className}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border px-1.5 py-0.5 font-mono text-xs transition-colors hover:border-foreground/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${active ? "border-primary/60 bg-primary/10" : ""} ${className}`}
     >
       {mark?.status && <MarkIcon status={mark.status} className="h-3 w-3 shrink-0" />}
       <span className="truncate">{site || "(no site)"}</span>

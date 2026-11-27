@@ -6,10 +6,8 @@ import { Button } from "@/components/ui/button"
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { CappedNote, LinkedTab, PasswordsTab, SitesTab } from "@/components/linked-overview-panels"
 import { useAddedSites, useSiteMarks, type Load } from "@/components/linked-overview-hooks"
-import { LinkedDetailView, type DetailContext } from "@/components/linked-detail"
 import { KindPill, Loading } from "@/components/linked-ui"
 import { useToast } from "@/hooks/use-toast"
-import { detailCrumb, detailKey, detailTitle, type DetailStep } from "@/lib/linked-detail"
 import {
   buildAssociateBody, classifyLogin,
   type AssociateResultJson, type CountedLoginJson, type PasswordRowJson, type WantChoice,
@@ -34,8 +32,12 @@ interface LinkedOverviewProps {
   lookup?: OverviewLookup
   /** Inside a dialog the title and description are the dialog's own, so the screen reader finds them. */
   inDialog?: boolean
-  /** A view to open on top of the overview (a site or a password was pressed on the page): Back returns to the overview. */
-  initialDetail?: DetailStep
+  /**
+   * Set when the overview was opened from a list of results: Back on the first login returns there (the results are kept as they were), and the trail starts
+   * at `exitLabel`.
+   */
+  onExit?: () => void
+  exitLabel?: string
 }
 
 type Tab = "linked" | "sites" | "passwords"
@@ -115,7 +117,7 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
  * appear first and a slow association never holds the rest. Opening a login named inside (a linked login, a sharer of a password) keeps a trail, so Back and the
  * breadcrumb return to where it came from.
  */
-export function LinkedOverview({ login, lookup, inDialog = false, initialDetail }: LinkedOverviewProps) {
+export function LinkedOverview({ login, lookup, inDialog = false, onExit, exitLabel = "Results" }: LinkedOverviewProps) {
   const { toast } = useToast()
   const uid = useId()
   // `site` of a step: undefined follows the options of the run that opened the overview, '' means no site, a name links the login by that site.
@@ -125,8 +127,10 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
   const [reuse, setReuse] = useState<Load<ReuseGroup[]>>({ status: "loading" })
   // The tab pressed; until one is, the page opens on the linked logins, or on the sites when none were found.
   const [picked, setPicked] = useState<Tab | null>(null)
-  // Views opened on top of the overview by pressing a site, a password, a count or a row; the last one is shown, Back removes it.
-  const [detail, setDetail] = useState<DetailStep[]>(initialDetail ? [initialDetail] : [])
+  // The site open under its row in the Sites tab. A site pressed anywhere else on the screen of this login opens it there.
+  const [openSite, setOpenSite] = useState<string | null>(null)
+  // What was already asked for, so Back to a login shows it at once instead of searching again.
+  const cache = useRef(new Map<string, unknown>())
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const current = trail[trail.length - 1]
@@ -137,12 +141,19 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
 
   // The counted group.
   useEffect(() => {
+    const key = `counted|${current.login}`
+    const hit = cache.current.get(key) as CountedLoginJson | undefined
+    if (hit) {
+      setCounted({ status: "ready", data: hit })
+      return
+    }
     const controller = new AbortController()
     setCounted({ status: "loading" })
     fetch("/api/lookup/counted", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ login: current.login }), signal: controller.signal })
       .then(async res => {
         const json = await res.json()
         if (!res.ok || !json.success) throw new Error(res.status === 408 ? "This login is too common to count in time." : json.error || `Counting failed (${res.status})`)
+        cache.current.set(key, json)
         setCounted({ status: "ready", data: json as CountedLoginJson })
       })
       .catch(err => {
@@ -154,6 +165,12 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
 
   // Linked identities: the association of this login, for the kind of login asked for.
   useEffect(() => {
+    const key = `linked|${JSON.stringify([current.login, current.want, effectiveSite, opts?.password ?? "", opts?.after ?? null, opts?.before ?? null])}`
+    const hit = cache.current.get(key) as AssociateResultJson | undefined
+    if (hit) {
+      setLinked({ status: "ready", data: hit })
+      return
+    }
     const controller = new AbortController()
     setLinked({ status: "loading" })
     const body = buildAssociateBody([{ login: current.login, kind: classifyLogin(current.login) }], {
@@ -168,7 +185,9 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
       .then(async res => {
         const json = await res.json()
         if (!res.ok || !json.success) throw new Error(json.error || `Lookup failed (${res.status})`)
-        setLinked({ status: "ready", data: (json.results as AssociateResultJson[])[0] })
+        const result = (json.results as AssociateResultJson[])[0]
+        cache.current.set(key, result)
+        setLinked({ status: "ready", data: result })
       })
       .catch(err => {
         if (controller.signal.aborted) return
@@ -192,6 +211,12 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
       setReuse({ status: "ready", data: [] })
       return
     }
+    const key = `reuse|${JSON.stringify([current.login, passwords])}`
+    const hit = cache.current.get(key) as ReuseGroup[] | undefined
+    if (hit) {
+      setReuse({ status: "ready", data: hit })
+      return
+    }
     const controller = new AbortController()
     setReuse({ status: "loading" })
     Promise.all(passwords.map(async (password): Promise<ReuseGroup> => {
@@ -206,7 +231,10 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
       if (!res.ok || !json.success) throw new Error(json.error || `Lookup failed (${res.status})`)
       return summarizeReuse(current.login, password, json.results as PasswordRowJson[], Boolean(json.has_more), Boolean(json.partial))
     }))
-      .then(groups => setReuse({ status: "ready", data: groups }))
+      .then(groups => {
+        cache.current.set(key, groups)
+        setReuse({ status: "ready", data: groups })
+      })
       .catch(err => {
         if (controller.signal.aborted) return
         setReuse({ status: "error", message: err instanceof Error ? err.message : "Lookup failed" })
@@ -219,15 +247,17 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
     toast({ title: "Copied" })
   }
 
+  /** Another login: its own screen, with Back to this one. */
   function open(next: string) {
-    setDetail([])
     setPicked(null)
+    setOpenSite(null)
     setTrail(t => [...t, { login: next, want: "auto" }])
   }
 
-  /** Show a view of stored data on top of what is shown. */
-  function push(step: DetailStep) {
-    setDetail(d => [...d, step])
+  /** A site of this login pressed anywhere on its screen: the Sites tab, with that site open. */
+  function goSite(site: string) {
+    setPicked("sites")
+    setOpenSite(site)
   }
 
   function setWant(next: WantChoice) {
@@ -236,13 +266,11 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
 
   /** Link the login by the password it has on one site (the way to a high link); '' drops the site again. The answer is on the linked logins. */
   function narrowTo(site: string) {
-    setDetail([])
     setPicked("linked")
     setTrail(t => t.map((step, i) => (i === t.length - 1 ? { ...step, site } : step)))
   }
 
   function select(next: Tab) {
-    setDetail([])
     setPicked(next)
     scrollRef.current?.scrollTo({ top: 0 })
   }
@@ -266,41 +294,31 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
   const tiles = overviewTiles(data, linked.status === "ready" ? linked.data : null, reuse.status === "ready" ? reuse.data : null, addedTotal)
   const marks = useSiteMarks(Array.from(new Set([...(data?.top_sites.map(s => s.domain) ?? []), ...(data?.password_list.flatMap(p => p.domains) ?? []), ...Object.values(added).flat()].filter(Boolean))))
   const windowSet = Boolean(opts && (opts.after || opts.before))
-  const top = detail[detail.length - 1]
   const noneLinked = linked.status === "ready" && linked.data.candidates.length === 0 && data !== null && data.rows > 0
   const tab: Tab = picked ?? (noneLinked ? "sites" : "linked")
-  const canBack = detail.length > 0 || !atFirst
-  const backTo = detail.length > 1 ? detailTitle(detail[detail.length - 2]) : detail.length === 1 ? `the overview of ${current.login}` : !atFirst ? trail[trail.length - 2].login : ""
+  const canBack = !atFirst || Boolean(onExit)
+  const backTo = !atFirst ? trail[trail.length - 2].login : exitLabel
   function back() {
-    if (detail.length > 0) setDetail(d => d.slice(0, -1))
-    else {
+    if (!atFirst) {
       setPicked(null)
+      setOpenSite(null)
       setTrail(t => t.slice(0, -1))
-    }
+    } else onExit?.()
   }
+  // The path: where the list was, then every login opened from it. Every crumb but the last goes back to it.
   const crumbs: Crumb[] = [
+    ...(onExit ? [{ label: exitLabel, mono: false, go: onExit }] : []),
     ...trail.map((step, i) => ({
       label: step.login,
       mono: true,
-      // The login the overview is on keeps its tab; an earlier login opens fresh.
       go: () => {
-        setDetail([])
-        if (i < trail.length - 1) {
-          setPicked(null)
-          setTrail(t => t.slice(0, i + 1))
-        }
+        if (i === trail.length - 1) return
+        setPicked(null)
+        setOpenSite(null)
+        setTrail(t => t.slice(0, i + 1))
       },
     })),
-    ...detail.map((step, i) => ({ label: detailCrumb(step), mono: false, go: () => setDetail(d => d.slice(0, i + 1)) })),
   ]
-  const ctx: DetailContext = {
-    onStep: push,
-    onOpenLogin: open,
-    // Linking by a site is for the login the overview is about, not for a linked login whose rows are being looked at.
-    onNarrow: top && top.login === current.login ? narrowTo : undefined,
-    onCopy: copy,
-    candidates: linked.status === "ready" ? linked.data.candidates : [],
-  }
   const Title = inDialog ? DialogTitle : "h2"
   const Description = inDialog ? DialogDescription : "p"
   const tabId = (t: Tab) => `${uid}-tab-${t}`
@@ -337,11 +355,9 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
               </Button>
             </div>
             <Description className="mt-1 text-xs text-muted-foreground">
-              {top
-                ? "The stored rows and counts behind what you pressed."
-                : windowSet
-                  ? "Counts cover all time. The imported window applies to the linked logins only."
-                  : "Press a tile below, then any site, password, login or number to see what is behind it."}
+              {windowSet
+                ? "Counts cover all time. The imported window applies to the linked logins only."
+                : "Pick a tile. Everything you press opens right where it is; only another login opens its own screen."}
             </Description>
           </div>
           <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={downloadCsv} disabled={counted.status !== "ready" && linked.status !== "ready"}>
@@ -349,12 +365,12 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
           </Button>
         </div>
         <div role="tablist" aria-label="What the table holds and links to this login" onKeyDown={onTabsKey} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2">
-          <Tile id={tabId("linked")} panelId={panelId} selected={!top && tab === "linked"} guess question="Same person?" tile={tiles.linked} load={linked.status} onSelect={() => select("linked")} />
-          <Tile id={tabId("sites")} panelId={panelId} selected={!top && tab === "sites"} question="Where it appears" tile={tiles.sites} load={counted.status} onSelect={() => select("sites")} />
+          <Tile id={tabId("linked")} panelId={panelId} selected={tab === "linked"} guess question="Same person?" tile={tiles.linked} load={linked.status} onSelect={() => select("linked")} />
+          <Tile id={tabId("sites")} panelId={panelId} selected={tab === "sites"} question="Where it appears" tile={tiles.sites} load={counted.status} onSelect={() => select("sites")} />
           <Tile
             id={tabId("passwords")}
             panelId={panelId}
-            selected={!top && tab === "passwords"}
+            selected={tab === "passwords"}
             question="Passwords it uses"
             tile={tiles.passwords}
             load={counted.status}
@@ -364,50 +380,51 @@ export function LinkedOverview({ login, lookup, inDialog = false, initialDetail 
         </div>
       </div>
 
-      <div ref={scrollRef} role="tabpanel" id={panelId} aria-labelledby={top ? undefined : tabId(tab)} className="min-h-0 flex-1 overflow-auto px-6 py-5">
-        {top ? <LinkedDetailView key={detailKey(top)} step={top} ctx={ctx} /> : (
-          <div className="flex flex-col gap-4">
-            {tab !== "linked" && counted.status === "loading" && <Loading what="Counting…" />}
-            {tab !== "linked" && counted.status === "error" && <p className="py-2 text-sm text-destructive">{counted.message}</p>}
-            {tab !== "linked" && data?.capped && <CappedNote />}
-            {tab === "linked" && (
-              <LinkedTab
-                linked={linked}
-                want={current.want}
-                onWant={setWant}
-                site={effectiveSite}
-                onDropSite={() => narrowTo("")}
-                added={added}
-                marks={marks}
-                onOpen={open}
-                onSite={(login, site) => push({ kind: "site", login, site })}
-                onCopy={copy}
-              />
-            )}
-            {tab === "sites" && data && (
-              <SitesTab
-                data={data}
-                site={effectiveSite}
-                marks={marks}
-                onRows={() => push({ kind: "rows", login: current.login })}
-                onSite={site => push({ kind: "site", login: current.login, site })}
-                onNarrow={narrowTo}
-              />
-            )}
-            {tab === "passwords" && data && (
-              <PasswordsTab
-                data={data}
-                reuse={reuse}
-                linked={linked}
-                marks={marks}
-                onPassword={password => push({ kind: "password", login: current.login, password })}
-                onSite={site => push({ kind: "site", login: current.login, site })}
-                onOpen={open}
-                onCopy={copy}
-              />
-            )}
-          </div>
-        )}
+      <div ref={scrollRef} role="tabpanel" id={panelId} aria-labelledby={tabId(tab)} className="min-h-0 flex-1 overflow-auto px-6 py-5">
+        <div className="flex flex-col gap-4">
+          {tab !== "linked" && counted.status === "loading" && <Loading what="Counting…" />}
+          {tab !== "linked" && counted.status === "error" && <p className="py-2 text-sm text-destructive">{counted.message}</p>}
+          {tab !== "linked" && data?.capped && <CappedNote />}
+          {tab === "linked" && (
+            <LinkedTab
+              linked={linked}
+              want={current.want}
+              onWant={setWant}
+              site={effectiveSite}
+              onDropSite={() => narrowTo("")}
+              added={added}
+              marks={marks}
+              onOpen={open}
+              onCopy={copy}
+            />
+          )}
+          {tab === "sites" && data && (
+            <SitesTab
+              data={data}
+              login={current.login}
+              site={effectiveSite}
+              marks={marks}
+              candidates={linked.status === "ready" ? linked.data.candidates : []}
+              openSite={openSite}
+              onOpenSite={setOpenSite}
+              onNarrow={narrowTo}
+              onOpenLogin={open}
+              onCopy={copy}
+            />
+          )}
+          {tab === "passwords" && data && (
+            <PasswordsTab
+              data={data}
+              login={current.login}
+              reuse={reuse}
+              linked={linked}
+              marks={marks}
+              onSite={goSite}
+              onOpen={open}
+              onCopy={copy}
+            />
+          )}
+        </div>
       </div>
     </div>
   )
