@@ -179,7 +179,7 @@ function SiteView({ step, ctx }: { step: Extract<DetailStep, { kind: "site" }>; 
         {counts.status === "loading" && <Loading what="Counting the site…" />}
         {counts.status === "error" && <p className="text-xs text-amber-500">{counts.message}</p>}
         {site && (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
             <Stat label="Rows on the site and its subdomains" value={site.count.toLocaleString()} />
             <Stat label="On the host itself" value={site.host_count.toLocaleString()} />
             <Stat label="On subdomains" value={site.subdomain_count === null ? "—" : site.subdomain_count.toLocaleString()} />
@@ -237,7 +237,7 @@ function PasswordView({ step, ctx }: { step: Extract<DetailStep, { kind: "passwo
         {summary.status === "loading" && <Loading what="Counting…" />}
         {summary.status === "error" && <p className="text-xs text-amber-500">{summary.message}</p>}
         {summary.status === "ready" && (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
             <Stat label="Rows" value={`${atLeast}${summary.data.rows.toLocaleString()}`} />
             <Stat label="Logins" value={`${atLeast}${summary.data.logins.toLocaleString()}`} />
             <Stat label="Sites" value={`${atLeast}${summary.data.sites.toLocaleString()}`} />

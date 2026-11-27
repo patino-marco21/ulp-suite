@@ -41,7 +41,7 @@ export function LinkedPasswordResults({ view, summary, onOverview, onDetail, onN
       {summary.status === "ready" && (
         <div className="flex flex-col gap-2">
           <SectionHead title="Counted from the table" hint="Every login and site, all time." />
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
             <Stat label="Rows" value={`${summaryAtLeast}${summary.data.rows.toLocaleString()}`} />
             <Stat label="Logins" value={`${summaryAtLeast}${summary.data.logins.toLocaleString()}`} />
             <Stat label="Sites" value={`${summaryAtLeast}${summary.data.sites.toLocaleString()}`} />

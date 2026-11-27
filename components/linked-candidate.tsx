@@ -52,8 +52,8 @@ interface CandidateCardProps {
 export function CandidateCard({ c, added, marks = {}, onOpen, onSite, onCopy }: CandidateCardProps) {
   const [details, setDetails] = useState(false)
   return (
-    <div {...rowButton(() => onOpen(c.login), `Open the overview of ${c.login}`)} className={`flex cursor-pointer items-start gap-3 border-l-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none ${CONFIDENCE_EDGE[c.confidence]}`}>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div {...rowButton(() => onOpen(c.login), `Open the overview of ${c.login}`)} className={`flex cursor-pointer flex-wrap items-start gap-x-3 gap-y-2 border-l-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none ${CONFIDENCE_EDGE[c.confidence]}`}>
+      <div className="flex min-w-[15rem] flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <ConfidenceBadge confidence={c.confidence} />
           <span className="break-all font-mono text-sm font-medium">{c.login}</span>
@@ -84,7 +84,7 @@ export function CandidateCard({ c, added, marks = {}, onOpen, onSite, onCopy }: 
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         <Button size="sm" variant="outline" className="h-7 text-xs" title="Open the overview of this login" onClick={e => { stop(e); onOpen(c.login) }}>
           <Layers className="mr-1 h-3.5 w-3.5" />Open
         </Button>

@@ -5,7 +5,7 @@ export function Stat({ label, value, onClick, title }: { label: string; value: s
   const body = (
     <>
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-0.5 text-base font-semibold tabular-nums">{value}</div>
+      <div className="mt-0.5 whitespace-nowrap text-base font-semibold tabular-nums">{value}</div>
     </>
   )
   if (!onClick) return <div className="rounded-lg border px-3 py-2">{body}</div>
