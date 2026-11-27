@@ -59,13 +59,15 @@ const rowsKey = (step: DetailStep) => JSON.stringify(detailBody(step))
 
 /** The stored rows of a login, with the site and the password of each pressable. */
 function RowsTable({ rows, login, ctx, hideSite = false }: { rows: LoginRowJson[]; login: string; ctx: DetailContext; hideSite?: boolean }) {
+  // The login is named above the table; the column is only there when a row stores it another way (another case, another form of a phone number).
+  const showLogin = rows.some(r => r.login !== login)
   return (
     <div className="overflow-x-auto rounded-lg border">
       <table className="w-full text-xs">
         <thead className="bg-muted/40">
           <tr className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
             {!hideSite && <th className="px-3 py-1.5 font-medium">Site</th>}
-            <th className="px-3 py-1.5 font-medium">Login as stored</th>
+            {showLogin && <th className="px-3 py-1.5 font-medium">Login as stored</th>}
             <th className="px-3 py-1.5 font-medium">Password</th>
             <th className="px-3 py-1.5 font-medium">Page</th>
             <th className="px-3 py-1.5 font-medium">Imported</th>
@@ -78,8 +80,8 @@ function RowsTable({ rows, login, ctx, hideSite = false }: { rows: LoginRowJson[
               {!hideSite && (
                 <td className="px-3 py-1.5"><SiteChip site={r.domain} onOpen={site => ctx.onStep({ kind: "site", login, site })} /></td>
               )}
-              <td className="max-w-[180px] px-3 py-1.5 font-mono"><span className="break-all">{r.login}</span> <span className="text-[10px] text-muted-foreground">{r.login_type}</span></td>
-              <td className="px-3 py-1.5">
+              {showLogin && <td className="min-w-[160px] max-w-[240px] px-3 py-1.5 font-mono"><span className="break-all">{r.login}</span> <span className="text-[10px] text-muted-foreground">{r.login_type}</span></td>}
+              <td className="min-w-[170px] px-3 py-1.5">
                 {r.password === "" ? <span className="text-muted-foreground">—</span> : (
                   <span className="inline-flex items-center gap-1">
                     <button
