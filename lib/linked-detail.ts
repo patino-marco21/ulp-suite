@@ -41,6 +41,15 @@ export function detailTitle(step: DetailStep): string {
   return `Every stored row of ${step.login}`
 }
 
+/** The short form of a step for the trail above the view; a password is not repeated there. */
+export function detailCrumb(step: DetailStep): string {
+  if (step.kind === 'site') return step.site
+  if (step.kind === 'password') return 'Password'
+  if (step.site) return `Rows on ${step.site}`
+  if (step.password) return 'Rows with a password'
+  return 'All rows'
+}
+
 /** A key that changes exactly when the thing shown does, for the effect that fetches it. */
 export function detailKey(step: DetailStep): string {
   return JSON.stringify([step.kind, step.login, 'site' in step ? step.site ?? '' : '', 'password' in step ? step.password ?? '' : ''])

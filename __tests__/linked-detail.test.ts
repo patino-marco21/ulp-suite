@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest'
-import { detailBody, detailKey, detailTitle, formatMoment, sourceLabel, type DetailStep } from '@/lib/linked-detail'
+import { detailBody, detailCrumb, detailKey, detailTitle, formatMoment, sourceLabel, type DetailStep } from '@/lib/linked-detail'
 
 // Every name, site and password below is synthetic: the repository is public.
 const PW = 'Sup3rSecretPw'
@@ -11,6 +11,16 @@ describe('detailTitle: what the page says it is showing', () => {
     expect(detailTitle({ kind: 'rows', login: 'alice_w', password: PW })).toBe('Rows of alice_w with this password')
     expect(detailTitle({ kind: 'site', login: 'alice_w', site: 'example-site.test' })).toBe('example-site.test')
     expect(detailTitle({ kind: 'password', login: 'alice_w', password: PW })).toBe('Who uses this password')
+  })
+})
+
+describe('detailCrumb: one short word for the trail above the view', () => {
+  test('a site is its name, a password is just "Password" (the value is not repeated in the trail), rows say whose and where', () => {
+    expect(detailCrumb({ kind: 'site', login: 'alice_w', site: 'example-site.test' })).toBe('example-site.test')
+    expect(detailCrumb({ kind: 'password', login: 'alice_w', password: PW })).toBe('Password')
+    expect(detailCrumb({ kind: 'rows', login: 'alice_w' })).toBe('All rows')
+    expect(detailCrumb({ kind: 'rows', login: 'alice_w', site: 'example-site.test' })).toBe('Rows on example-site.test')
+    expect(detailCrumb({ kind: 'rows', login: 'alice_w', password: PW })).toBe('Rows with a password')
   })
 })
 

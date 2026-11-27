@@ -34,9 +34,9 @@ export function SiteChip({ site, onOpen, mark, className = "" }: { site: string;
       type="button"
       onClick={e => { e.stopPropagation(); onOpen(site) }}
       title={mark?.status ? `Show the rows on ${site}\n${markTitle(mark)}` : `Show the rows on ${site}`}
-      className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 font-mono text-[10px] transition-colors hover:border-foreground/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${className}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border px-1.5 py-0.5 font-mono text-xs transition-colors hover:border-foreground/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${className}`}
     >
-      {mark?.status && <MarkIcon status={mark.status} className="h-2.5 w-2.5 shrink-0" />}
+      {mark?.status && <MarkIcon status={mark.status} className="h-3 w-3 shrink-0" />}
       <span className="truncate">{site || "(no site)"}</span>
     </button>
   )

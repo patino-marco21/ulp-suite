@@ -16,7 +16,7 @@ import { LinkedPasswordResults, type PasswordViewState, type SummaryState } from
 import { LinkedOverviewCard, type OverviewTarget } from "@/components/linked-overview-card"
 import { LinkedOverview, type OverviewLookup } from "@/components/linked-overview"
 import { LinkedGuide } from "@/components/linked-guide"
-import { ConfidenceLegend } from "@/components/linked-confidence"
+import { HowSure } from "@/components/linked-confidence"
 import {
   LINKED_MAX_FILE_BYTES, LINKED_MIN_EVIDENCE_PASSWORD, LINKED_MAX_PER_LIST, LINKED_MAX_SKIPPED_SHOWN, LINKED_REQUEST_SIZE, PASSWORD_DEFAULT_LIMIT, PASSWORD_MAX_LIMIT,
   accountPasswordFor, buildAssociateBody, buildPasswordBody, classifyLogin, cleanSite, clampLimit, confidenceCounts, describeKinds, findLinkedTarget,
@@ -45,6 +45,8 @@ const MODE_OPTIONS = [
   { value: "auto", label: "Logins" },
   { value: "password", label: "A password" },
 ] as const satisfies ReadonlyArray<{ value: InputMode; label: string }>
+
+const CHIP_DOT: Record<Exclude<ConfidenceFilter, "all">, string> = { high: "bg-green-500", medium: "bg-amber-500", low: "bg-muted-foreground/60" }
 
 const CHIPS: ReadonlyArray<{ key: ConfidenceFilter; label: string }> = [
   { key: "all", label: "All" },
@@ -314,7 +316,7 @@ export function LinkedPanel() {
             {isPassword ? "The password, as typed" : `E-mails, usernames or phones, one per line (up to ${LINKED_MAX_PER_LIST})`}
           </label>
           {!isPassword && (
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Write <span className="font-mono">login:password</span> to match on the password too: the e-mail that uses the same one is the strongest link.
             </p>
           )}
@@ -331,19 +333,19 @@ export function LinkedPanel() {
           <div className="flex min-h-5 items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {isPassword ? (
-                !passwordOneLine && <span className="text-[11px] text-destructive">A password is one line.</span>
+                !passwordOneLine && <span className="text-xs text-destructive">A password is one line.</span>
               ) : (
                 <>
-                  {kindChips.length > 0 && <span className="text-[10px] text-muted-foreground">Recognized</span>}
-                  {kindChips.map(chip => <Badge key={chip} variant="secondary" className="text-[10px] font-normal">{chip}</Badge>)}
-                  {pwCounts.given > 0 && <Badge variant="secondary" className="text-[10px] font-normal">{pwCounts.given} with a password</Badge>}
+                  {kindChips.length > 0 && <span className="text-xs text-muted-foreground">Recognized</span>}
+                  {kindChips.map(chip => <Badge key={chip} variant="secondary" className="text-xs font-normal">{chip}</Badge>)}
+                  {pwCounts.given > 0 && <Badge variant="secondary" className="text-xs font-normal">{pwCounts.given} with a password</Badge>}
                   {pwCounts.tooShort > 0 && (
-                    <span className="text-[10px] text-amber-500">
+                    <span className="text-xs text-amber-500">
                       {pwCounts.tooShort} password{pwCounts.tooShort === 1 ? " is" : "s are"} under {LINKED_MIN_EVIDENCE_PASSWORD} characters: sent, but not evidence
                     </span>
                   )}
-                  {overLimit && <span className="text-[11px] font-medium text-destructive">{entries.length} is too many</span>}
-                  {parsed.skipped > 0 && <span className="text-[10px] text-muted-foreground">{parsed.skipped} skipped (too long or odd characters)</span>}
+                  {overLimit && <span className="text-xs font-medium text-destructive">{entries.length} is too many</span>}
+                  {parsed.skipped > 0 && <span className="text-xs text-muted-foreground">{parsed.skipped} skipped (too long or odd characters)</span>}
                 </>
               )}
             </div>
@@ -351,7 +353,7 @@ export function LinkedPanel() {
               <button
                 type="button"
                 onClick={() => { setRawInput(""); setFileName(null); setRows([]); setAccountPassword(""); clearStaleViews() }}
-                className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-0.5"
+                className="shrink-0 text-xs text-muted-foreground hover:text-foreground flex items-center gap-0.5"
               >
                 <X className="h-2.5 w-2.5" />Clear
               </button>
@@ -379,7 +381,7 @@ export function LinkedPanel() {
         </div>
 
         {!isPassword && parsed.skippedSites.length > 0 && (
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px]">
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs">
             <div className="font-medium">Not a login, skipped ({parsed.skippedSites.length})</div>
             <div className="font-mono text-muted-foreground break-all">
               {parsed.skippedSites.slice(0, LINKED_MAX_SKIPPED_SHOWN).join(", ")}{parsed.skippedSites.length > LINKED_MAX_SKIPPED_SHOWN ? ", …" : ""}
@@ -390,7 +392,7 @@ export function LinkedPanel() {
         {overLimit && (
           <div className="flex items-start gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-2">
             <AlertTriangle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-[11px] text-destructive">Remove {entries.length - LINKED_MAX_PER_LIST} login{entries.length - LINKED_MAX_PER_LIST === 1 ? "" : "s"} to continue.</p>
+            <p className="text-xs text-destructive">Remove {entries.length - LINKED_MAX_PER_LIST} login{entries.length - LINKED_MAX_PER_LIST === 1 ? "" : "s"} to continue.</p>
           </div>
         )}
 
@@ -399,7 +401,7 @@ export function LinkedPanel() {
             <Button className="w-full" onClick={() => void runPassword()} disabled={!canRunPassword}>
               {pwLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Looking up…</> : <><Search className="mr-2 h-4 w-4" />Find logins</>}
             </Button>
-            <p className="text-center text-[10px] text-muted-foreground">or press Enter in the box</p>
+            <p className="text-center text-xs text-muted-foreground">or press Enter in the box</p>
           </div>
         ) : running ? (
           <Button variant="outline" className="w-full" onClick={() => abortRef.current?.abort()}>
@@ -416,7 +418,7 @@ export function LinkedPanel() {
                 <RotateCw className="mr-2 h-4 w-4" />Run the rest ({rest.length})
               </Button>
             )}
-            <p className="text-center text-[10px] text-muted-foreground">or press Ctrl+Enter in the box</p>
+            <p className="text-center text-xs text-muted-foreground">or press Ctrl+Enter in the box</p>
           </div>
         )}
 
@@ -430,7 +432,7 @@ export function LinkedPanel() {
           >
             {optionsShown ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
             Options
-            <span className="min-w-0 flex-1 truncate text-right text-[11px] font-normal text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate text-right text-xs font-normal text-muted-foreground">
               {activeOptions.length > 0 ? activeOptions.join(" · ") : "none set"}
             </span>
           </button>
@@ -440,7 +442,7 @@ export function LinkedPanel() {
                 <div className="space-y-1">
                   <label className="text-xs font-medium">What to look for</label>
                   <SegmentedToggle label="Kind of login to find" value={want} options={WANT_OPTIONS} onChange={setWant} disabled={running} />
-                  {want === "auto" && <p className="text-[10px] text-muted-foreground">Auto: an e-mail looks for its username, anything else for an e-mail address.</p>}
+                  {want === "auto" && <p className="text-xs text-muted-foreground">Auto: an e-mail looks for its username, anything else for an e-mail address.</p>}
                 </div>
               )}
 
@@ -468,8 +470,8 @@ export function LinkedPanel() {
                   disabled={running}
                 />
                 {!site.ok
-                  ? <p className="text-[10px] text-destructive">That is not a site name. Use a host such as example.com.</p>
-                  : <p className="text-[10px] text-muted-foreground">{isPassword ? "Optional. Keeps a very common password from timing out." : "Optional. Narrows the search to what the login did on that site."}</p>}
+                  ? <p className="text-xs text-destructive">That is not a site name. Use a host such as example.com.</p>
+                  : <p className="text-xs text-muted-foreground">{isPassword ? "Optional. Keeps a very common password from timing out." : "Optional. Narrows the search to what the login did on that site."}</p>}
               </div>
 
               {askAccountPassword && (
@@ -483,14 +485,14 @@ export function LinkedPanel() {
                     autoComplete="off"
                     disabled={running}
                   />
-                  <p className="text-[10px] text-muted-foreground">Optional. Gives the search a strong start. Sent in the request body only, never logged.</p>
+                  <p className="text-xs text-muted-foreground">Optional. Gives the search a strong start. Sent in the request body only, never logged.</p>
                 </div>
               )}
 
               <div className="space-y-1">
                 <label className="text-xs font-medium">Only rows imported in a window</label>
                 <div><ImportedWindowFilter value={importedWindow} onChange={setImportedWindow} /></div>
-                <p className="text-[10px] text-muted-foreground">Optional. Applies to the search for linked logins. The counts in an overview always cover all time.</p>
+                <p className="text-xs text-muted-foreground">Optional. Applies to the search for linked logins. The counts in an overview always cover all time.</p>
               </div>
             </div>
           )}
@@ -525,7 +527,7 @@ export function LinkedPanel() {
                       {stopped && <Badge variant="outline" className="font-normal">Stopped after {progress.done} of {progress.total}</Badge>}
                     </div>
                     {rows.length > 0 && (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm text-muted-foreground">
                         {summary.withLinks} with linked logins · {summary.none} none found{summary.failed > 0 ? ` · ${summary.failed} failed` : ""}
                       </p>
                     )}
@@ -538,9 +540,9 @@ export function LinkedPanel() {
                 </div>
                 {running && <Progress value={progress.total > 0 ? (progress.done / progress.total) * 100 : 0} className="h-1.5" />}
                 {counts.all > 0 && (
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-muted-foreground">Show linked logins</span>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show linked logins of one level">
+                      <span className="mr-1 text-xs text-muted-foreground">Show</span>
                       {CHIPS.map(chip => (
                         <button
                           key={chip.key}
@@ -548,19 +550,20 @@ export function LinkedPanel() {
                           onClick={() => setFilter(chip.key)}
                           aria-pressed={filter === chip.key}
                           title={chip.key === "all" ? "Every linked login found" : `Only the ones at ${chip.key} confidence`}
-                          className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
-                            filter === chip.key ? "bg-primary/10 border-primary/40 font-medium" : "text-muted-foreground hover:text-foreground"
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            filter === chip.key ? "border-primary/50 bg-primary/10 font-medium" : "text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                           }`}
                         >
-                          {chip.label} {counts[chip.key]}
+                          {chip.key !== "all" && <span aria-hidden className={`h-2 w-2 rounded-full ${CHIP_DOT[chip.key]}`} />}
+                          {chip.label} <span className="tabular-nums">{counts[chip.key]}</span>
                         </button>
                       ))}
                     </div>
-                    <ConfidenceLegend />
+                    <HowSure />
                   </div>
                 )}
                 {filter !== "all" && visibleRows.length < rows.length && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {rows.length - visibleRows.length} login{rows.length - visibleRows.length === 1 ? "" : "s"} hidden: none of their linked logins is at {filter} confidence.{" "}
                     <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setFilter("all")}>Show all</button>
                   </p>

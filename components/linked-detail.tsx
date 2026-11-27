@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { AlertTriangle, Copy, Layers, Link2, Loader2 } from "lucide-react"
+import { AlertTriangle, Copy, Layers, Link2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Stat } from "@/components/linked-stat"
 import { ConfidenceBadge } from "@/components/linked-confidence"
 import { SiteChip, rowButton, stop } from "@/components/linked-click"
+import { Loading, TABLE } from "@/components/linked-ui"
 import { SiteLink } from "@/components/site-link"
 import { useSiteMarks, type Load } from "@/components/linked-overview-hooks"
 import { MarkIcon } from "@/components/site-mark-cell"
@@ -26,10 +27,6 @@ export interface DetailContext {
   onCopy: (text: string) => void
   /** The logins linked to the one being looked at, strongest first. */
   candidates: LinkedCandidate[]
-}
-
-function Loading({ what }: { what: string }) {
-  return <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{what}</div>
 }
 
 /** POST a body and read the answer as one Load; a 408 says what it means. */
@@ -62,26 +59,26 @@ function RowsTable({ rows, login, ctx, hideSite = false }: { rows: LoginRowJson[
   // The login is named above the table; the column is only there when a row stores it another way (another case, another form of a phone number).
   const showLogin = rows.some(r => r.login !== login)
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full text-xs">
-        <thead className="bg-muted/40">
-          <tr className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
-            {!hideSite && <th className="px-3 py-1.5 font-medium">Site</th>}
-            {showLogin && <th className="px-3 py-1.5 font-medium">Login as stored</th>}
-            <th className="px-3 py-1.5 font-medium">Password</th>
-            <th className="px-3 py-1.5 font-medium">Page</th>
-            <th className="px-3 py-1.5 font-medium">Imported</th>
-            <th className="px-3 py-1.5 font-medium">From</th>
+    <div className={TABLE.wrap}>
+      <table className={TABLE.table}>
+        <thead className={TABLE.head}>
+          <tr>
+            {!hideSite && <th className={TABLE.th}>Site</th>}
+            {showLogin && <th className={TABLE.th}>Login as stored</th>}
+            <th className={TABLE.th}>Password</th>
+            <th className={TABLE.th}>Page</th>
+            <th className={TABLE.th}>Imported</th>
+            <th className={TABLE.th}>From</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={`${i}-${r.domain}-${r.password}`} className="border-t align-top">
               {!hideSite && (
-                <td className="px-3 py-1.5"><SiteChip site={r.domain} onOpen={site => ctx.onStep({ kind: "site", login, site })} /></td>
+                <td className="px-3 py-2"><SiteChip site={r.domain} onOpen={site => ctx.onStep({ kind: "site", login, site })} /></td>
               )}
-              {showLogin && <td className="min-w-[160px] max-w-[240px] px-3 py-1.5 font-mono"><span className="break-all">{r.login}</span> <span className="text-[10px] text-muted-foreground">{r.login_type}</span></td>}
-              <td className="min-w-[170px] px-3 py-1.5">
+              {showLogin && <td className="min-w-[160px] max-w-[240px] px-3 py-2 font-mono"><span className="break-all">{r.login}</span> <span className="text-xs text-muted-foreground">{r.login_type}</span></td>}
+              <td className="min-w-[170px] px-3 py-2">
                 {r.password === "" ? <span className="text-muted-foreground">—</span> : (
                   <span className="inline-flex items-center gap-1">
                     <button
@@ -96,9 +93,9 @@ function RowsTable({ rows, login, ctx, hideSite = false }: { rows: LoginRowJson[
                   </span>
                 )}
               </td>
-              <td className="max-w-[200px] truncate px-3 py-1.5 font-mono text-muted-foreground" title={r.url}>{r.url || "—"}</td>
-              <td className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{formatMoment(r.imported_at)}</td>
-              <td className="max-w-[140px] truncate px-3 py-1.5 text-muted-foreground" title={sourceLabel(r)}>{sourceLabel(r)}</td>
+              <td className="max-w-[200px] truncate px-3 py-2 font-mono text-muted-foreground" title={r.url}>{r.url || "—"}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{formatMoment(r.imported_at)}</td>
+              <td className="max-w-[140px] truncate px-3 py-2 text-muted-foreground" title={sourceLabel(r)}>{sourceLabel(r)}</td>
             </tr>
           ))}
         </tbody>
@@ -117,7 +114,7 @@ function RowsPanel({ step, ctx, hideSite = false, empty }: { step: DetailStep; c
   return (
     <div className="flex flex-col gap-1.5">
       <RowsTable rows={rows} login={step.login} ctx={ctx} hideSite={hideSite} />
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {has_more
           ? `Showing the newest ${rows.length}${partial ? " of the first 2,000 rows read; the login has more" : ""}. Narrow it with a site or a password to see the rest.`
           : `${rows.length} stored row${rows.length === 1 ? "" : "s"}, newest first. Press a site or a password for what is behind it.`}
@@ -201,11 +198,11 @@ function SiteView({ step, ctx }: { step: Extract<DetailStep, { kind: "site" }>; 
           {here.length === 0 && <Loading what="Checking the linked logins…" />}
           <div className="rounded-lg border">
             {here.map(c => (
-              <div key={c.login} {...rowButton(() => ctx.onStep({ kind: "rows", login: c.login, site: step.site }), `Show the rows of ${c.login} on ${step.site}`)} className="flex cursor-pointer items-center gap-3 border-t px-3 py-1.5 text-xs first:border-t-0 hover:bg-muted/30">
+              <div key={c.login} {...rowButton(() => ctx.onStep({ kind: "rows", login: c.login, site: step.site }), `Show the rows of ${c.login} on ${step.site}`)} className="flex cursor-pointer items-center gap-3 border-t px-3 py-2 text-xs first:border-t-0 hover:bg-muted/30">
                 <ConfidenceBadge confidence={c.confidence} />
                 <span className="min-w-0 flex-1 break-all font-mono">{c.login}</span>
                 <span className="shrink-0 text-muted-foreground">{there[c.login]} row{there[c.login] === 1 ? "" : "s"} here</span>
-                <Button size="sm" variant="ghost" className="h-6 shrink-0 text-[11px]" title="Open the overview of this login" onClick={e => { stop(e); ctx.onOpenLogin(c.login) }}>
+                <Button size="sm" variant="ghost" className="h-6 shrink-0 text-xs" title="Open the overview of this login" onClick={e => { stop(e); ctx.onOpenLogin(c.login) }}>
                   <Layers className="mr-1 h-3 w-3" />Open
                 </Button>
               </div>
@@ -249,7 +246,7 @@ function PasswordView({ step, ctx }: { step: Extract<DetailStep, { kind: "passwo
           </div>
         )}
         {summary.status === "ready" && summary.data.top_sites.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1 text-xs">
             <span className="text-muted-foreground">Top sites:</span>
             {summary.data.top_sites.map(s => <SiteChip key={s.domain} site={s.domain} onOpen={site => ctx.onStep({ kind: "site", login: step.login, site })} />)}
           </div>
@@ -267,31 +264,31 @@ function PasswordView({ step, ctx }: { step: Extract<DetailStep, { kind: "passwo
         {sharers.status === "error" && <p className="text-sm text-destructive">{sharers.message}</p>}
         {sharers.status === "ready" && others.length === 0 && <p className="text-sm text-muted-foreground">No other login uses it.</p>}
         {sharers.status === "ready" && others.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-xs">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
-                  <th className="px-3 py-1.5 font-medium">Login</th>
-                  <th className="px-3 py-1.5 font-medium">Type</th>
-                  <th className="px-3 py-1.5 text-right font-medium">Rows</th>
-                  <th className="px-3 py-1.5 font-medium">Sites</th>
-                  <th className="w-20 px-3 py-1.5" />
+          <div className={TABLE.wrap}>
+            <table className={TABLE.table}>
+              <thead className={TABLE.head}>
+                <tr>
+                  <th className={TABLE.th}>Login</th>
+                  <th className={TABLE.th}>Type</th>
+                  <th className={TABLE.thRight}>Rows</th>
+                  <th className={TABLE.th}>Sites</th>
+                  <th className="w-24 px-3 py-2" />
                 </tr>
               </thead>
               <tbody>
                 {others.map((r, i) => (
                   <tr key={`${i}-${r.login}`} {...rowButton(() => ctx.onOpenLogin(r.login), `Open the overview of ${r.login}`)} className="cursor-pointer border-t align-top hover:bg-muted/30">
-                    <td className="max-w-[220px] px-3 py-1.5 font-mono"><span className="break-all">{r.login}</span></td>
-                    <td className="px-3 py-1.5 text-muted-foreground">{r.login_type || "—"}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{r.rows}</td>
-                    <td className="px-3 py-1.5">
+                    <td className="max-w-[220px] px-3 py-2 font-mono"><span className="break-all">{r.login}</span></td>
+                    <td className="px-3 py-2 text-muted-foreground">{r.login_type || "—"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{r.rows}</td>
+                    <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-1">
                         {r.domains.map(d => <SiteChip key={d} site={d} onOpen={site => ctx.onStep({ kind: "rows", login: r.login, site })} />)}
-                        {r.sites > r.domains.length && <span className="text-[10px] text-muted-foreground">+{r.sites - r.domains.length} more</span>}
+                        {r.sites > r.domains.length && <span className="text-xs text-muted-foreground">+{r.sites - r.domains.length} more</span>}
                       </div>
                     </td>
-                    <td className="px-3 py-1.5 text-right">
-                      <Button size="sm" variant="ghost" className="h-6 text-[11px]" title="Open the overview of this login" onClick={e => { stop(e); ctx.onOpenLogin(r.login) }}><Layers className="mr-1 h-3 w-3" />Open</Button>
+                    <td className="px-3 py-2 text-right">
+                      <Button size="sm" variant="ghost" className="h-6 text-xs" title="Open the overview of this login" onClick={e => { stop(e); ctx.onOpenLogin(r.login) }}><Layers className="mr-1 h-3 w-3" />Open</Button>
                     </td>
                   </tr>
                 ))}
@@ -300,7 +297,7 @@ function PasswordView({ step, ctx }: { step: Extract<DetailStep, { kind: "passwo
           </div>
         )}
         {sharers.status === "ready" && (sharers.data.has_more || sharers.data.partial) && (
-          <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
             {sharers.data.partial ? "The scan stopped at 100,000 rows, so this is the start of a longer list." : `Showing the first ${PASSWORD_LOGINS_SHOWN} logins; more use it.`} A password many logins share says nothing about who owns it.
           </p>

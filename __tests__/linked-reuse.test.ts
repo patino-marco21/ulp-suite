@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { ASSOCIATE_LIMITS } from '@/lib/login-association'
-import { REUSE_LIMITS, addedSites, linkedLevelOf, overviewCsv, overviewHeadline, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
+import { REUSE_LIMITS, addedSites, linkedLevelOf, overviewCsv, overviewTiles, reusablePasswords, summarizeReuse } from '@/lib/linked-reuse'
 import type { AssociateResultJson, CountedLoginJson, CountedPasswordJson } from '@/lib/linked-input'
 
 const pw = (password: string, sites: number, rows = sites): CountedPasswordJson => ({ password, sites, rows, domains: ['a.test'] })
@@ -85,44 +85,59 @@ describe('overviewCsv', () => {
   })
 })
 
-describe('overviewHeadline', () => {
+describe('overviewTiles', () => {
   const counted = (over: Partial<CountedLoginJson> = {}): CountedLoginJson => ({
-    success: true, kind: 'login', login: 'alice_w', capped: false, rows: 6, sites: 2, passwords: 1, first_at: null, last_at: null, top_sites: [], password_list: [], ...over,
+    success: true, kind: 'login', login: 'alice_w', capped: false, rows: 6, sites: 2, passwords: 1, first_at: null, last_at: '2026-11-20T10:00:00', top_sites: [], password_list: [], ...over,
   })
-  const linked = (over: Partial<AssociateResultJson> = {}): AssociateResultJson => ({
-    login: 'alice_w', want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: 0, candidates: [], errors: [], ...over,
+  const cand = (login: string, confidence: 'high' | 'medium' | 'low') => ({ login, confidence, evidence: '' })
+  const linked = (candidates: ReturnType<typeof cand>[], over: Partial<AssociateResultJson> = {}): AssociateResultJson => ({
+    login: 'alice_w', want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: candidates.length, candidates, errors: [], ...over,
   })
 
   test('a section that is not loaded is null, never "none"', () => {
-    expect(overviewHeadline(null, null, null)).toEqual({ exposure: null, linked: null, reuse: null })
+    expect(overviewTiles(null, null, null)).toEqual({ linked: null, sites: null, passwords: null })
   })
 
-  test('the table in one line, with "at least" when the count stopped at the cap', () => {
-    expect(overviewHeadline(counted(), null, null).exposure).toBe('6 rows on 2 sites')
-    expect(overviewHeadline(counted({ rows: 1, sites: 1 }), null, null).exposure).toBe('1 row on 1 site')
-    expect(overviewHeadline(counted({ capped: true, rows: 1200, sites: 300 }), null, null).exposure).toBe('at least 1,200 rows on at least 300 sites')
-    expect(overviewHeadline(counted({ rows: 0, sites: 0 }), null, null).exposure).toBe('Not in the table')
+  test('sites: the count as the number, the rows and the last import as the line, "at least" when the count stopped at the cap, and a login the table lacks', () => {
+    expect(overviewTiles(counted(), null, null).sites).toEqual({ value: '2', unit: 'sites', note: '6 rows, last imported 2026-11-20' })
+    expect(overviewTiles(counted({ rows: 1, sites: 1 }), null, null).sites).toEqual({ value: '1', unit: 'site', note: '1 row, last imported 2026-11-20' })
+    expect(overviewTiles(counted({ capped: true, rows: 1200, sites: 300 }), null, null).sites).toEqual({ value: 'at least 300', unit: 'sites', note: 'at least 1,200 rows, last imported 2026-11-20' })
+    expect(overviewTiles(counted({ rows: 0, sites: 0, last_at: null }), null, null).sites).toEqual({ value: '0', unit: 'sites', note: 'Not in the table' })
   })
 
-  test('the linked logins, with how many are high, or why there are none', () => {
-    expect(overviewHeadline(null, linked(), null).linked).toBe('No linked login found')
-    expect(overviewHeadline(null, linked({ too_common: true }), null).linked).toBe('Too common to link')
-    const two = [{ login: 'a@x.test', confidence: 'high' as const, evidence: '' }, { login: 'b@x.test', confidence: 'low' as const, evidence: '' }]
-    expect(overviewHeadline(null, linked({ candidates_total: 2, candidates: two }), null).linked).toBe('2 linked logins, 1 high')
-    expect(overviewHeadline(null, linked({ candidates_total: 1, candidates: [two[1]] }), null).linked).toBe('1 linked login')
+  test('linked logins: how many, how sure, and why there are none', () => {
+    expect(overviewTiles(null, linked([]), null).linked).toEqual({ value: '0', unit: 'linked logins', note: 'None found' })
+    expect(overviewTiles(null, linked([], { too_common: true }), null).linked).toEqual({ value: '—', unit: 'linked logins', note: 'Too common to link' })
+    const three = [cand('a@x.test', 'high'), cand('b@x.test', 'low'), cand('c@x.test', 'low')]
+    expect(overviewTiles(null, linked(three), null).linked).toEqual({ value: '3', unit: 'linked logins', note: '1 high, 2 low' })
+    expect(overviewTiles(null, linked([cand('b@x.test', 'medium')]), null).linked).toEqual({ value: '1', unit: 'linked login', note: '1 medium' })
   })
 
-  test('password reuse: the other logins counted once across passwords, a floor when a password is too wide, and the cases with nothing to say', () => {
+  test('linked logins: the sites the links add are said when there are some, and only then', () => {
+    const two = [cand('a@x.test', 'high'), cand('b@x.test', 'high')]
+    expect(overviewTiles(null, linked(two), null, 4).linked?.note).toBe('2 high, adds 4 sites')
+    expect(overviewTiles(null, linked([cand('a@x.test', 'high')]), null, 1).linked?.note).toBe('1 high, adds 1 site')
+    expect(overviewTiles(null, linked(two), null, 0).linked?.note).toBe('2 high')
+    expect(overviewTiles(null, linked(two), null, null).linked?.note).toBe('2 high')
+  })
+
+  test('linked logins: more found than listed says so, and counts the levels of what is listed', () => {
+    expect(overviewTiles(null, linked([cand('a@x.test', 'high')], { candidates_total: 40 }), null).linked).toEqual({ value: '40', unit: 'linked logins', note: 'strongest 1 listed: 1 high' })
+  })
+
+  test('passwords: the count, and who else uses them (the other logins counted once across passwords, a floor when a password is too wide)', () => {
     const bob = { login: 'bob', loginType: 'username', sites: 1 }
-    expect(overviewHeadline(null, null, []).reuse).toBe('No password to check')
-    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: false, sharers: [] }]).reuse).toBe('No other login shares its passwords')
-    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: true, sharers: [] }]).reuse).toBe('Its passwords are shared too widely to say')
-    expect(overviewHeadline(null, null, [
+    expect(overviewTiles(counted({ passwords: 2 }), null, null).passwords).toEqual({ value: '2', unit: 'passwords', note: null })
+    expect(overviewTiles(counted({ passwords: 1 }), null, []).passwords).toEqual({ value: '1', unit: 'password', note: 'No password to check' })
+    expect(overviewTiles(counted({ passwords: 2 }), null, [{ password: 'p1', tooMany: false, sharers: [] }]).passwords?.note).toBe('No other login uses them')
+    expect(overviewTiles(counted({ passwords: 1 }), null, [{ password: 'p1', tooMany: false, sharers: [] }]).passwords?.note).toBe('No other login uses it')
+    expect(overviewTiles(counted(), null, [{ password: 'p1', tooMany: true, sharers: [] }]).passwords?.note).toBe('Shared too widely to say')
+    expect(overviewTiles(counted({ passwords: 2 }), null, [
       { password: 'p1', tooMany: false, sharers: [bob] },
       { password: 'p2', tooMany: false, sharers: [{ ...bob, login: 'BOB' }, { ...bob, login: 'carol' }] },
-    ]).reuse).toBe('2 other logins share its passwords')
-    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: false, sharers: [bob] }]).reuse).toBe('1 other login shares its passwords')
-    expect(overviewHeadline(null, null, [{ password: 'p1', tooMany: true, sharers: [bob] }]).reuse).toBe('at least 1 other login shares its passwords')
+    ]).passwords?.note).toBe('2 other logins use them')
+    expect(overviewTiles(counted({ passwords: 1 }), null, [{ password: 'p1', tooMany: false, sharers: [bob] }]).passwords?.note).toBe('1 other login uses it')
+    expect(overviewTiles(counted({ passwords: 1 }), null, [{ password: 'p1', tooMany: true, sharers: [bob] }]).passwords?.note).toBe('at least 1 other login uses it')
   })
 })
 
@@ -135,24 +150,6 @@ describe('addedSites: what a linked login shows that the login did not', () => {
     expect(addedSites(['a.test'], ['a.test'])).toEqual([])
     expect(addedSites([], [])).toEqual([])
     expect(addedSites([], ['a.test'])).toEqual(['a.test'])
-  })
-})
-
-describe('overviewHeadline: what linking adds', () => {
-  const linked = (n: number): AssociateResultJson => ({
-    login: 'alice_w', want: 'email', anchored: false, too_common: false, login_sites: [], candidates_total: n, errors: [],
-    candidates: Array.from({ length: n }, (_, i) => ({ login: `c${i}@x.test`, confidence: 'high' as const, evidence: '' })),
-  })
-
-  test('the linked line says how many sites the links add, when they add any', () => {
-    expect(overviewHeadline(null, linked(2), null, 4).linked).toBe('2 linked logins, 2 high, adds 4 sites')
-    expect(overviewHeadline(null, linked(1), null, 1).linked).toBe('1 linked login, 1 high, adds 1 site')
-  })
-
-  test('no sites to add, or not known yet, leaves the line as it was', () => {
-    expect(overviewHeadline(null, linked(2), null, 0).linked).toBe('2 linked logins, 2 high')
-    expect(overviewHeadline(null, linked(2), null, null).linked).toBe('2 linked logins, 2 high')
-    expect(overviewHeadline(null, linked(2), null).linked).toBe('2 linked logins, 2 high')
   })
 })
 

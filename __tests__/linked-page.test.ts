@@ -8,14 +8,16 @@ const page = read('app/linked/page.tsx')
 const panel = read('components/linked-panel.tsx')
 const loginResults = read('components/linked-login-results.tsx')
 const passwordResults = read('components/linked-password-results.tsx')
-const overview = read('components/linked-overview.tsx')
+const overview = read('components/linked-overview.tsx') + read('components/linked-overview-panels.tsx')
+const candidate = read('components/linked-candidate.tsx')
+const ui = read('components/linked-ui.tsx')
 const overviewHooks = read('components/linked-overview-hooks.ts')
 const credentialsPage = read('app/credentials/page.tsx')
 const card = read('components/linked-overview-card.tsx') + overview
 const guide = read('components/linked-guide.tsx')
 const confidence = read('components/linked-confidence.tsx')
 const sidebar = read('components/app-sidebar.tsx')
-const sources = [page, panel, loginResults, passwordResults, card, guide, confidence, overviewHooks]
+const sources = [page, panel, loginResults, passwordResults, card, guide, confidence, overviewHooks, candidate, ui]
 
 describe('Linked Logins page', () => {
   test('is in the Search group of the sidebar, below Site Directory, open to every signed-in user, and points at /linked', () => {
@@ -69,23 +71,24 @@ describe('Linked Logins page', () => {
 
   test('the overview card asks the counted route, per row, on demand, and says it counts all time', () => {
     expect(card).toContain('"/api/lookup/counted"')
-    expect(card).toContain('Counted from the table')
+    expect(card).toContain('Where it appears')
     expect(card).toContain('all time')
     expect(card).toContain('at least')
     expect(loginResults).toContain('onOverview')
-    expect(loginResults).toContain('onOverview(c.login)')
+    expect(loginResults).toContain('onOpen={onOverview}')
     expect(passwordResults).toContain('onOverview')
   })
 
-  test('the overview card has the inferred group: linked identities and password reuse, labelled apart from the counts, with an export', () => {
-    expect(card).toContain('Inferred, check the evidence')
+  test('the overview has the inferred part: linked logins and password reuse, marked as a guess apart from the counts, with an export', () => {
+    expect(card).toContain('a guess')
+    expect(card).toContain('Same person?')
     expect(card).toContain('"/api/lookup/associate"')
     expect(card).toContain('"/api/lookup/password"')
     expect(card).toContain('reusablePasswords(')
     expect(card).toContain('overviewCsv(')
-    expect(overview).toContain('onOpen(c.login)')
+    expect(candidate).toContain('onOpen(c.login)')
     expect(overview).toContain('onOpen={open}')
-    expect(overview).toContain('open(s.login)')
+    expect(overview).toContain('onOpen(s.login)')
   })
 
   test('the overview says what a link adds: the sites of each medium or high linked login that the login lacks, with the site marks', () => {
@@ -97,12 +100,13 @@ describe('Linked Logins page', () => {
     expect(overview).toContain('useAddedSites(')
     expect(overview).toContain('useSiteMarks(')
     expect(overview).toContain('addedTotal')
-    expect(overview).toContain('Also on ')
+    expect(candidate).toContain('Also on ')
   })
 
   test('a site of the counted group can be used to link the login, and the choice can be dropped', () => {
     expect(overview).toContain('Link by this site')
-    expect(overview).toContain('narrowTo(s.domain)')
+    expect(overview).toContain('onNarrow(s.domain)')
+    expect(overview).toContain('onNarrow={narrowTo}')
     expect(overview).toContain('narrowTo("")')
     expect(overview).toContain('site: effectiveSite')
   })
@@ -155,14 +159,16 @@ describe('Linked Logins page', () => {
     expect(loginResults).toContain('best.login')
     expect(loginResults).toContain('ConfidenceBadge')
     expect(panel).toContain('rowMatches(row, filter)')
-    expect(panel).toContain('ConfidenceLegend')
+    expect(panel).toContain('HowSure')
     expect(confidence).toContain('CONFIDENCE_MEANING')
-    expect(overview).toContain('ConfidenceLegend')
+    expect(overview).toContain('HowSure')
   })
 
-  test('the overview opens with three numbers, keeps a trail so Back returns, and the empty page says what to paste', () => {
-    expect(overview).toContain('overviewHeadline(')
-    expect(overview).toContain('Back to')
+  test('the overview opens with three answer tiles that are its tabs, keeps a trail so Back and the breadcrumb return, and the empty page says what to paste', () => {
+    expect(overview).toContain('overviewTiles(')
+    expect(overview).toContain('role="tablist"')
+    expect(overview).toContain('<Breadcrumb')
+    expect(overview).toContain('title={`Back to ${backTo}`}')
     expect(overview).toContain('setTrail(')
     expect(guide).toContain('An e-mail address')
     expect(guide).toContain('A password')

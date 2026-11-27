@@ -113,59 +113,80 @@ export function overviewCsv(counted: CountedLoginJson | null, linked: AssociateR
   return [CSV_HEADER, ...lines].join('\n')
 }
 
-export interface OverviewHeadline {
-  /** What the table holds, or null while it is not counted yet. */
-  exposure: string | null
-  linked: string | null
-  reuse: string | null
+/** One answer tile of the overview: the number, what it counts, and one plain line. `note` is null while the part it needs is not loaded. */
+export interface OverviewTile {
+  value: string
+  unit: string
+  note: string | null
+}
+
+export interface OverviewTiles {
+  /** The linked logins (a guess), or null while they are not looked up yet. */
+  linked: OverviewTile | null
+  /** The sites the table holds the login on (counted). */
+  sites: OverviewTile | null
+  /** The passwords it uses (counted), with who else uses them. */
+  passwords: OverviewTile | null
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+const unitOf = (n: number, one: string) => (n === 1 ? one : `${one}s`)
 
 /**
- * The overview in one line per section, for the strip above the cards: a number you can read before scrolling. A section that is not loaded (or failed) is null,
- * so the strip never says "none" about something that was not checked.
+ * The three tiles above the overview's sections: a number and a line you can read before opening anything. A part that is not loaded (or failed) is null, so
+ * a tile never says "none" about something that was not checked.
  */
-export function overviewHeadline(
+export function overviewTiles(
   counted: CountedLoginJson | null,
   linked: AssociateResultJson | null,
   reuse: ReuseGroup[] | null,
   /** How many sites the medium and high links add to what the login has; null while they are not counted. */
   added: number | null = null,
-): OverviewHeadline {
-  let exposure: string | null = null
+): OverviewTiles {
+  let sites: OverviewTile | null = null
+  let passwords: OverviewTile | null = null
   if (counted) {
     const atLeast = counted.capped ? 'at least ' : ''
-    exposure = counted.rows === 0
-      ? 'Not in the table'
-      : `${atLeast}${plural(counted.rows, 'row')} on ${atLeast}${plural(counted.sites, 'site')}`
-  }
-
-  let linkedLine: string | null = null
-  if (linked) {
-    if (linked.too_common) linkedLine = 'Too common to link'
-    else if (linked.candidates_total === 0) linkedLine = 'No linked login found'
-    else {
-      const high = linked.candidates.filter(c => c.confidence === 'high').length
-      linkedLine = `${plural(linked.candidates_total, 'linked login')}${high > 0 ? `, ${high} high` : ''}${added ? `, adds ${plural(added, 'site')}` : ''}`
+    sites = {
+      value: `${atLeast}${counted.sites.toLocaleString()}`,
+      unit: unitOf(counted.sites, 'site'),
+      note: counted.rows === 0 ? 'Not in the table' : `${atLeast}${plural(counted.rows, 'row')}, last imported ${formatDay(counted.last_at)}`,
     }
-  }
-
-  let reuseLine: string | null = null
-  if (reuse) {
-    if (reuse.length === 0) reuseLine = 'No password to check'
-    else {
-      const others = new Set<string>()
-      for (const g of reuse) for (const s of g.sharers) others.add(loginKey(s.login))
-      if (others.size > 0) {
-        // A password shared more widely than the lookup lists makes the number a floor.
-        const atLeast = reuse.some(g => g.tooMany) ? 'at least ' : ''
-        reuseLine = `${atLeast}${plural(others.size, 'other login')} share${others.size === 1 ? 's' : ''} its passwords`
+    passwords = { value: `${atLeast}${counted.passwords.toLocaleString()}`, unit: unitOf(counted.passwords, 'password'), note: null }
+    if (reuse) {
+      const them = counted.passwords === 1 ? 'it' : 'them'
+      if (reuse.length === 0) passwords.note = 'No password to check'
+      else {
+        const others = new Set<string>()
+        for (const g of reuse) for (const s of g.sharers) others.add(loginKey(s.login))
+        if (others.size > 0) {
+          // A password shared more widely than the lookup lists makes the number a floor.
+          const floor = reuse.some(g => g.tooMany) ? 'at least ' : ''
+          passwords.note = `${floor}${plural(others.size, 'other login')} ${others.size === 1 ? 'uses' : 'use'} ${them}`
+        } else if (reuse.some(g => g.tooMany)) passwords.note = 'Shared too widely to say'
+        else passwords.note = `No other login uses ${them}`
       }
-      else if (reuse.some(g => g.tooMany)) reuseLine = 'Its passwords are shared too widely to say'
-      else reuseLine = 'No other login shares its passwords'
     }
   }
 
-  return { exposure, linked: linkedLine, reuse: reuseLine }
+  let linkedTile: OverviewTile | null = null
+  if (linked) {
+    if (linked.too_common) linkedTile = { value: '—', unit: 'linked logins', note: 'Too common to link' }
+    else if (linked.candidates_total === 0) linkedTile = { value: '0', unit: 'linked logins', note: 'None found' }
+    else {
+      const levels = (['high', 'medium', 'low'] as const)
+        .map(level => [level, linked.candidates.filter(c => c.confidence === level).length] as const)
+        .filter(([, n]) => n > 0)
+        .map(([level, n]) => `${n} ${level}`)
+        .join(', ')
+      const partial = linked.candidates_total > linked.candidates.length ? `strongest ${linked.candidates.length} listed: ` : ''
+      linkedTile = {
+        value: linked.candidates_total.toLocaleString(),
+        unit: unitOf(linked.candidates_total, 'linked login'),
+        note: `${partial}${levels}${added ? `, adds ${plural(added, 'site')}` : ''}`,
+      }
+    }
+  }
+
+  return { linked: linkedTile, sites, passwords }
 }
