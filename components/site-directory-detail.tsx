@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { BreakdownBar, BreakdownLegend } from "@/components/breakdown-bar"
 import { fmt } from "@/components/site-count-row"
 import { SiteLink } from "@/components/site-link"
+import { MarkNoteAction, type MarkSaver } from "@/components/site-mark-cell"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
 import { breakdownNote, formatShare, pathsNote, type Breakdown, type DirectorySite, type SitePaths } from "@/lib/site-directory-input"
 import type { SiteMark } from "@/lib/site-marks-input"
@@ -153,6 +154,8 @@ interface SiteDirectoryDetailProps {
   /** The site's mark: its whole note is shown first (the row shows a line of it). */
   mark: SiteMark | null
   ui: RowUi
+  /** Saves a change of the site's mark: the opened row can then add a note or edit the one there is. */
+  onMarkChange?: MarkSaver
   onBreakdown: () => void
   onPaths: () => void
   onRecount: () => void
@@ -163,7 +166,7 @@ interface SiteDirectoryDetailProps {
  * What an opened Site Directory row shows, top to bottom: the note of its mark, how many rows it has and where (with when that was counted and Recount),
  * the subdomains and the paths with the most rows side by side, the split of its logins by type across the width, and last its history and Remove.
  */
-export function SiteDirectoryDetail({ site, mark, ui, onBreakdown, onPaths, onRecount, onRemove }: SiteDirectoryDetailProps) {
+export function SiteDirectoryDetail({ site, mark, ui, onMarkChange, onBreakdown, onPaths, onRecount, onRemove }: SiteDirectoryDetailProps) {
   const note = breakdownNote(site)
   const { breakdown, paths } = site
   const staleNote = pathsNote(site)
@@ -172,12 +175,18 @@ export function SiteDirectoryDetail({ site, mark, ui, onBreakdown, onPaths, onRe
   return (
     <div className="space-y-5">
       {mark?.note && (
-        <div className="rounded-md border bg-background/60 px-3 py-2">
-          <p className="whitespace-pre-wrap break-words text-sm">{mark.note}</p>
-          {mark.updated_by && mark.updated_at && (
-            <p className="mt-1 text-xs text-muted-foreground">{mark.updated_by}, {ago(mark.updated_at)}</p>
-          )}
+        <div className="flex items-start justify-between gap-3 rounded-md border bg-background/60 px-3 py-2">
+          <div className="min-w-0">
+            <p className="whitespace-pre-wrap break-words text-sm">{mark.note}</p>
+            {mark.updated_by && mark.updated_at && (
+              <p className="mt-1 text-xs text-muted-foreground">{mark.updated_by}, {ago(mark.updated_at)}</p>
+            )}
+          </div>
+          {onMarkChange && <MarkNoteAction host={site.host} mark={mark} onChange={onMarkChange} />}
         </div>
+      )}
+      {!mark?.note && onMarkChange && (
+        <div className="-ml-2"><MarkNoteAction host={site.host} mark={mark} onChange={onMarkChange} /></div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">

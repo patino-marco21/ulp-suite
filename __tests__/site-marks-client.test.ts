@@ -163,6 +163,24 @@ describe('change', () => {
     expect(t.failures).toEqual(['Saving the mark failed'])
   })
 
+  test('answers true when the server stored the change, false when it did not, so the editor can say "Saved" or "Not saved"', async () => {
+    const t = await loadedStore({ 'a.example': mark('done') })
+    const stored = t.store.change('a.example', { status: 'skip' })
+    await flush()
+    t.requests[1].answer(reply({ success: true, host: 'a.example', mark: mark('skip') }))
+    expect(await stored).toBe(true)
+    const refused = t.store.change('a.example', { status: 'todo' })
+    await flush()
+    t.requests[2].answer(reply({ success: false, error: 'Saving the mark failed' }, 500))
+    expect(await refused).toBe(false)
+  })
+
+  test('answers false, and sends nothing, while the marks are not loaded', async () => {
+    const t = freshStore()
+    expect(await t.store.change('a.example', { status: 'skip' })).toBe(false)
+    expect(t.requests).toHaveLength(0)
+  })
+
   test('a save that fails for a site that had no mark takes the mark it showed away again', async () => {
     const t = await loadedStore({})
     const saving = t.store.change('new.example', { status: 'todo' })

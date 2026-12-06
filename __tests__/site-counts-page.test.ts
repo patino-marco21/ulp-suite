@@ -81,7 +81,7 @@ describe('Site Counts page — the marks', () => {
     expect(page).not.toContain('/api/lookup/marks')
     expect(page).toContain('createSiteMarksStore(')
     expect(page).toContain('onSaveFailed:')
-    expect(page).toContain('void marksStore.change(host, patch)')
+    expect(page).toContain('marksStore.change(host, patch)')
   })
 
   test('until the marks are loaded no row reads as "No mark" and nothing is filtered by mark, or the table would empty itself', () => {

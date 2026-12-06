@@ -137,7 +137,7 @@ describe('the row and its detail', () => {
 
 describe('the note of a mark in an opened row', () => {
   test('the opened row of the Directory shows it first, whole, once (the Site Counts row keeps its own body, which shows it the same way)', () => {
-    expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />')
+    expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} onMarkChange={patch => onMarkChange(result.host, patch)} />')
     expect(detail).toContain('{mark?.note && (')
     expect(detail.indexOf('mark?.note')).toBeLessThan(detail.indexOf('Subdomains with the most rows'))
     expect(detail).toContain('whitespace-pre-wrap')

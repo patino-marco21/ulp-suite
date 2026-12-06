@@ -91,7 +91,7 @@ export default function SiteCountsPage() {
   const shown = ordered.filter(row => matchesMarkFilter(markStateOfRow(row), effectiveFilter))
   const chipCounts = markFilterCounts(siteRows.map(markStateOfRow))
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
-  const onMarkChange = (host: string, patch: SiteMarkPatch) => { void marksStore.change(host, patch) }
+  const onMarkChange = (host: string, patch: SiteMarkPatch) => marksStore.change(host, patch)
 
   async function readFile(file: File) {
     if (running) return

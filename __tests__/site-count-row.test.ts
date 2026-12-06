@@ -165,7 +165,9 @@ describe('SiteRow — the arrow, the note and the edge', () => {
 
   test('a site with no rows can be opened when it has a note, to read all of it; with no note there is still nothing to open', () => {
     const withNote = row({ result: noRows(), mark: mark('skip', 'why') })
-    expect(buttons(withNote)).toBe(2)
+    // the mark pill, the note line (it opens the editor on the note) and the chevron
+    expect(buttons(withNote)).toBe(3)
+    expect(withNote).toContain('aria-label="Edit the note of corp.example"')
     expect(withNote).toContain('aria-label="Show the details of https://www.corp.example/login"')
     expect(withNote).toContain('cursor-pointer')
     const without = row({ result: noRows() })
@@ -267,5 +269,23 @@ describe('the columns', () => {
     expect(fmt(null)).toBe('—')
     expect(fmt(0)).toBe('0')
     expect(fmt(1234)).toBe((1234).toLocaleString())
+  })
+})
+
+describe('SiteRowBody — the note of an opened Site Counts row', () => {
+  const body = (props: Partial<ComponentProps<typeof SiteRowBody>> = {}) =>
+    renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null, ...props }))
+
+  test('has a button that adds a note when there is none, and edits the one there is', () => {
+    expect(body({ onMarkChange: () => {} })).toContain('Add a note')
+    const some = body({ mark: mark('done', 'behind a captcha'), onMarkChange: () => {} })
+    expect(some).toContain('Edit note')
+    expect(some).not.toContain('Add a note')
+  })
+
+  test('has neither when the page gave no way to save, or the row has no host a mark can be kept under', () => {
+    expect(body()).not.toContain('Add a note')
+    expect(body({ mark: mark('done', 'x') })).not.toContain('Edit note')
+    expect(body({ result: counted({ host: '' }), onMarkChange: () => {} })).not.toContain('Add a note')
   })
 })
