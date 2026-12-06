@@ -75,5 +75,6 @@ describe('the two verbs', () => {
     expect((await send(PUT, 'PUT', { host: 'corp.example', category: 'nonsense' })).status).toBe(400)
     expect((await send(PUT, 'PUT', { host: 'https://corp.example/x', category: 'notes' })).status).toBe(400)
     expect((await send(POST, 'POST', { category: 'nonsense', query: { q: 'x' }, expect: 0 })).status).toBe(400)
+    expect((await send(POST, 'POST', { category: 'notes', query: {}, expect: 0 })).status).toBe(400)
   })
 })

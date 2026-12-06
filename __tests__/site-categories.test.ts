@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach } from 'vitest'
 import { dbGet, dbRun } from '@/lib/sqlite'
 import type { SiteCount } from '@/lib/site-counts-input'
-import { answerCategoryBulk, listSites, recordSites, removeSite } from '@/lib/site-directory'
+import { answerCategoryBulk, answerDirectoryRemove, listSites, recordSites, removeSite } from '@/lib/site-directory'
 import { directoryQueryFromParams } from '@/lib/site-directory-input'
 import { answerCategoryChange, getSiteCategory, previewSiteCategorySeed, seedSiteCategories, setSiteCategory } from '@/lib/site-categories'
 import { CATEGORY_FILTER_ALL, SITE_CATEGORIES } from '@/lib/site-categories-input'
@@ -217,10 +217,11 @@ describe('answerCategoryBulk', () => {
     expect(getSiteCategory('coin-a.example')).toBeNull()
   })
 
-  test('refuses a query that narrows nothing by a search, a mark or a category: the rows filter alone is not a narrowing', () => {
+  test('refuses a query that narrows nothing (the whole directory), and takes the rows filter as a narrowing', () => {
     expect(answerCategoryBulk(body({ query: {}, expect: 4 }), null).status).toBe(400)
-    expect(answerCategoryBulk(body({ query: { rows: 'with' }, expect: 3 }), null).status).toBe(400)
+    expect(answerCategoryBulk(body({ query: { rows: 'all' }, expect: 4 }), null).status).toBe(400)
     expect(dbGet('SELECT count(*) AS n FROM site_categories')).toEqual({ n: 0 })
+    expect(answerCategoryBulk(body({ query: { rows: 'with' }, expect: 3 }), null).json).toMatchObject({ success: true, changed: 3 })
   })
 
   test('a category filter or a mark is a narrowing, and the category can be the one being filtered on', () => {
@@ -253,5 +254,97 @@ describe('answerCategoryChange', () => {
     expect(answerCategoryChange({ host: 'a.example', category: 'nonsense' }, null).status).toBe(400)
     expect(answerCategoryChange({ host: 'a.example' }, null).status).toBe(400)
     expect(answerCategoryChange([], null).status).toBe(400)
+  })
+})
+
+describe('answerCategoryBulk — a list of sites', () => {
+  beforeEach(() => {
+    add({ 'a.example': 5, 'b.example': 4, 'c.example': 0 })
+  })
+
+  test('puts the sites named in a category, the ones that are in the directory, and says how many that was', () => {
+    const reply = answerCategoryBulk({ category: 'notes', hosts: ['a.example', 'b.example', 'ghost.example'] }, 'me@example.test')
+    expect(reply).toEqual({ status: 200, json: { success: true, changed: 2, category: 'notes' } })
+    expect(rowOf('a.example')).toMatchObject({ category: 'notes', source: 'manual', updated_by: 'me@example.test' })
+    expect(getSiteCategory('ghost.example')).toBeNull()
+    expect(getSiteCategory('c.example')).toBeNull()
+  })
+
+  test('null takes the category off those sites only', () => {
+    setSiteCategory('a.example', 'notes', null)
+    setSiteCategory('b.example', 'notes', null)
+    answerCategoryBulk({ category: null, hosts: ['a.example'] }, null)
+    expect(getSiteCategory('a.example')).toBeNull()
+    expect(getSiteCategory('b.example')).toBe('notes')
+  })
+
+  test('refuses an empty list, a list that is not text, and a list over the limit', () => {
+    expect(answerCategoryBulk({ category: 'notes', hosts: [] }, null).status).toBe(400)
+    expect(answerCategoryBulk({ category: 'notes', hosts: [3] }, null).status).toBe(400)
+    expect(answerCategoryBulk({ category: 'notes', hosts: 'a.example' }, null).status).toBe(400)
+    expect(answerCategoryBulk({ category: 'notes', hosts: Array.from({ length: 2001 }, (_, i) => `h${i}.example`) }, null).status).toBe(400)
+  })
+})
+
+describe('answerDirectoryRemove', () => {
+  beforeEach(() => {
+    add({ 'a.example': 5, 'b.example': 4, 'c.example': 0, 'd.example': 0 })
+  })
+  const left = () => (listSites(query()).sites.map(s => s.host).sort())
+
+  test('removes one site by host, as before, and 404s one that is not there', () => {
+    expect(answerDirectoryRemove({ host: 'a.example' })).toEqual({ status: 200, json: { success: true, host: 'a.example', removed: 1 } })
+    expect(left()).toEqual(['b.example', 'c.example', 'd.example'])
+    expect(answerDirectoryRemove({ host: 'a.example' }).status).toBe(404)
+  })
+
+  test('removes the sites of a list, counting only the ones that were there', () => {
+    expect(answerDirectoryRemove({ hosts: ['a.example', 'c.example', 'ghost.example'] }).json).toMatchObject({ success: true, removed: 2 })
+    expect(left()).toEqual(['b.example', 'd.example'])
+  })
+
+  test('removes every site a narrowed list holds when the number the person saw is right: "no rows" is one request', () => {
+    const reply = answerDirectoryRemove({ query: { rows: 'none' }, expect: 2 })
+    expect(reply).toEqual({ status: 200, json: { success: true, removed: 2 } })
+    expect(left()).toEqual(['a.example', 'b.example'])
+  })
+
+  test('answers 409 and removes nothing when the list is not the number the person saw', () => {
+    const reply = answerDirectoryRemove({ query: { rows: 'none' }, expect: 5 })
+    expect(reply.status).toBe(409)
+    expect(reply.json.error).toMatch(/2 sites match now, not 5/)
+    expect(left()).toHaveLength(4)
+  })
+
+  test('never takes the whole directory in one request, whatever number is sent', () => {
+    expect(answerDirectoryRemove({ query: {}, expect: 4 }).status).toBe(400)
+    expect(answerDirectoryRemove({ query: { rows: 'all' }, expect: 4 }).status).toBe(400)
+    expect(left()).toHaveLength(4)
+  })
+
+  test('a search narrows it, and so does a category', () => {
+    setSiteCategory('b.example', 'notes', null)
+    expect(answerDirectoryRemove({ query: { category: 'notes' }, expect: 1 }).json).toMatchObject({ removed: 1 })
+    expect(answerDirectoryRemove({ query: { q: 'c.ex' }, expect: 1 }).json).toMatchObject({ removed: 1 })
+    expect(left()).toEqual(['a.example', 'd.example'])
+  })
+
+  test('keeps the category and the mark of a removed site, so counting it again finds them', () => {
+    setSiteCategory('a.example', 'notes', null)
+    dbRun(`INSERT INTO site_marks (host, status, note) VALUES ('a.example', 'todo', 'look')`)
+    answerDirectoryRemove({ hosts: ['a.example'] })
+    expect(getSiteCategory('a.example')).toBe('notes')
+    add({ 'a.example': 5 })
+    const site = listSites(query('q=a.example')).sites[0]
+    expect(site.category).toBe('notes')
+    expect(site.mark).toMatchObject({ status: 'todo', note: 'look' })
+  })
+
+  test('refuses what names nothing, a list over the limit, and a number that is not a count', () => {
+    expect(answerDirectoryRemove({}).status).toBe(400)
+    expect(answerDirectoryRemove({ hosts: [] }).status).toBe(400)
+    expect(answerDirectoryRemove({ hosts: Array.from({ length: 2001 }, (_, i) => `h${i}.example`) }).status).toBe(400)
+    expect(answerDirectoryRemove({ query: { rows: 'none' }, expect: 'two' }).status).toBe(400)
+    expect(answerDirectoryRemove('text').status).toBe(400)
   })
 })

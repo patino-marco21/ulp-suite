@@ -60,7 +60,7 @@ describe('DELETE', () => {
   test('removes a site', async () => {
     const res = await del({ host: 'corp.example' })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ success: true, host: 'corp.example' })
+    expect(await res.json()).toEqual({ success: true, host: 'corp.example', removed: 1 })
     expect((await (await get()).json()).total).toBe(1)
   })
   test('404 for a site that is not there, 400 for a body without a host or that is not JSON', async () => {

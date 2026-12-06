@@ -94,6 +94,16 @@ export function removeSite(host: string): boolean {
   return dbRun(`DELETE FROM site_directory WHERE host = ?`, [host]).changes > 0
 }
 
+/** The most hosts one request may name: a page can hold more than the 200 it loads at a time, and this is as many as the marks' read takes. */
+export const MAX_HOSTS_PER_REQUEST = 2000
+
+/** Takes these sites out of the directory; returns how many were there. Their marks and categories stay (see the design: sorting a site is work worth keeping). */
+export function removeSites(hosts: string[]): number {
+  const unique = Array.from(new Set(hosts))
+  if (unique.length === 0) return 0
+  return dbRun(`DELETE FROM site_directory WHERE host IN (${unique.map(() => '?').join(',')})`, unique).changes
+}
+
 export function siteExists(host: string): boolean {
   return dbGet(`SELECT 1 AS there FROM site_directory WHERE host = ?`, [host]) !== undefined
 }
@@ -365,6 +375,39 @@ export function setCategoryForQuery(query: DirectoryQuery, category: SiteCategor
   })
 }
 
+/** Puts these sites, the ones that are in the directory, in a category (null takes it off); returns how many sites that was. */
+export function setCategoryForHosts(hosts: string[], category: SiteCategory | null, by: string | null): number {
+  const unique = Array.from(new Set(hosts))
+  if (unique.length === 0) return 0
+  const inList = unique.map(() => '?').join(',')
+  return dbTransaction(() => {
+    const present = (dbGet(`SELECT count(*) AS n FROM site_directory WHERE host IN (${inList})`, unique) as { n: number }).n
+    if (category === null) {
+      dbRun(`DELETE FROM site_categories WHERE host IN (SELECT host FROM site_directory WHERE host IN (${inList}))`, unique)
+    } else {
+      dbRun(
+        `INSERT INTO site_categories (host, category, source, updated_by, updated_at)
+         SELECT host, ?, 'manual', ?, datetime('now') FROM site_directory WHERE host IN (${inList})
+         ON CONFLICT(host) DO UPDATE SET category = excluded.category, source = 'manual', updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [category, by, ...unique],
+      )
+    }
+    return present
+  })
+}
+
+/** Takes every site a query matches out of the directory, in one transaction; like setCategoryForQuery it changes nothing unless `expect` sites match. */
+export function removeSitesForQuery(query: DirectoryQuery, expect: number): { removed: number } | { mismatch: number } {
+  const where = whereOf(conditionsOf(query))
+  return dbTransaction(() => {
+    const matched = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n
+    if (matched !== expect) return { mismatch: matched }
+    if (matched === 0) return { removed: 0 }
+    dbRun(`DELETE FROM site_directory WHERE host IN (SELECT d.host ${FROM} ${where.sql})`, where.params)
+    return { removed: matched }
+  })
+}
+
 // ── The answers of the routes ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface DirectoryReply {
@@ -385,26 +428,25 @@ export function answerDirectoryList(sp: URLSearchParams): DirectoryReply {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
- * POST /api/lookup/categories: `{ category, query: { q, rows, mark, category }, expect }` puts every site the query matches in a category (null takes it
- * off). `expect` is the number of sites the person was shown and agreed to: a list that changed since answers 409 and changes nothing. The query must
- * narrow the list by a search, a mark or a category, so one stray request cannot sort the whole directory.
+ * POST /api/lookup/categories puts several sites in a category (null takes it off): `{ category, hosts }` the sites named, or `{ category, query, expect }`
+ * every site the list holds when it is narrowed that way. `expect` is the number of sites the person was shown and agreed to: a list that changed since answers
+ * 409 and changes nothing. A query must narrow the list (a search, a mark, a category or the rows filter), so one stray request cannot sort the whole directory.
  */
 export function answerCategoryBulk(rawBody: unknown, by: string | null): DirectoryReply {
   const refused = (error: string, status = 400): DirectoryReply => ({ status, json: { success: false, error } })
   if (!isObject(rawBody)) return refused('Body must be a JSON object')
   const category = rawBody.category
   if (category !== null && !isSiteCategory(category)) return refused('"category" must be one of the categories, or null to take it off')
-  const expect = rawBody.expect
-  if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
-  const asked = isObject(rawBody.query) ? rawBody.query : {}
-  const params = new URLSearchParams()
-  for (const key of ['q', 'rows', 'mark', 'category']) {
-    const value = asked[key]
-    if (typeof value === 'string') params.set(key, value)
-  }
-  const query = directoryQueryFromParams(params)
-  if (query.q === '' && query.mark === 'all' && query.category === 'all') return refused('Narrow the list by a search, a mark or a category first')
   try {
+    if (rawBody.hosts !== undefined) {
+      const checked = hostsOf(rawBody.hosts)
+      if (!checked.ok) return refused(checked.error)
+      return { status: 200, json: { success: true, changed: setCategoryForHosts(checked.hosts, category, by), category } }
+    }
+    const expect = rawBody.expect
+    if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
+    const query = queryOf(rawBody.query)
+    if (isWholeDirectory(query)) return refused('Narrow the list by a search, a mark, a category or the rows filter first')
     const outcome = setCategoryForQuery(query, category, by, expect)
     if ('mismatch' in outcome) {
       return refused(`The list changed: ${outcome.mismatch.toLocaleString('en-US')} sites match now, not ${expect.toLocaleString('en-US')}. Nothing was changed.`, 409)
@@ -416,16 +458,60 @@ export function answerCategoryBulk(rawBody: unknown, by: string | null): Directo
   }
 }
 
-/** DELETE /api/lookup/directory: `{ host }` takes a site out of the directory (it comes back, with its history reset, if it is counted again). */
+/** The list a request names in `query` ({ q, rows, mark, category }), read the way the list's own parameters are. */
+function queryOf(raw: unknown): DirectoryQuery {
+  const asked = isObject(raw) ? raw : {}
+  const params = new URLSearchParams()
+  for (const key of ['q', 'rows', 'mark', 'category']) {
+    const value = asked[key]
+    if (typeof value === 'string') params.set(key, value)
+  }
+  return directoryQueryFromParams(params)
+}
+
+/** A list that is the whole directory: no search, no mark, no category and no rows filter. A change to "everything" is never asked for by one request. */
+const isWholeDirectory = (query: DirectoryQuery) => query.q === '' && query.mark === 'all' && query.category === 'all' && query.rows === 'all'
+
+/** The hosts of a body's `hosts`: at most MAX_HOSTS_PER_REQUEST texts, or an error sentence. */
+function hostsOf(raw: unknown): { ok: true; hosts: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, error: '"hosts" must be a list of sites' }
+  if (raw.length > MAX_HOSTS_PER_REQUEST) return { ok: false, error: `Too many sites (${raw.length}). Maximum is ${MAX_HOSTS_PER_REQUEST} per request.` }
+  if (!raw.every((host): host is string => typeof host === 'string' && host !== '')) return { ok: false, error: '"hosts" must be a list of text' }
+  return { ok: true, hosts: raw }
+}
+
+/**
+ * DELETE /api/lookup/directory takes sites out of the directory (one comes back, with its history reset, if it is counted again): `{ host }` one site,
+ * `{ hosts }` several, or `{ query, expect }` every site the list holds when it is narrowed that way, if exactly `expect` sites match (else 409 and nothing
+ * is removed). The whole directory is never one request: the query must narrow the list, by the rows filter or by anything else.
+ */
 export function answerDirectoryRemove(rawBody: unknown): DirectoryReply {
-  const host = isObject(rawBody) && typeof rawBody.host === 'string' ? rawBody.host : ''
-  if (host === '') return { status: 400, json: { success: false, error: 'Send the host to remove in "host"' } }
+  const refused = (error: string, status = 400): DirectoryReply => ({ status, json: { success: false, error } })
+  if (!isObject(rawBody)) return refused('Body must be a JSON object')
   try {
+    if (rawBody.query !== undefined) {
+      const expect = rawBody.expect
+      if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
+      const query = queryOf(rawBody.query)
+      if (isWholeDirectory(query)) return refused('Narrow the list first: a search, a mark, a category or the rows filter')
+      const outcome = removeSitesForQuery(query, expect)
+      if ('mismatch' in outcome) {
+        return refused(`The list changed: ${outcome.mismatch.toLocaleString('en-US')} sites match now, not ${expect.toLocaleString('en-US')}. Nothing was removed.`, 409)
+      }
+      return { status: 200, json: { success: true, removed: outcome.removed } }
+    }
+    if (rawBody.hosts !== undefined) {
+      const checked = hostsOf(rawBody.hosts)
+      if (!checked.ok) return refused(checked.error)
+      return { status: 200, json: { success: true, removed: removeSites(checked.hosts) } }
+    }
+    const host = typeof rawBody.host === 'string' ? rawBody.host : ''
+    if (host === '') return refused('Send the host to remove in "host", a list in "hosts", or a "query" with "expect"')
     return removeSite(host)
-      ? { status: 200, json: { success: true, host } }
+      ? { status: 200, json: { success: true, host, removed: 1 } }
       : { status: 404, json: { success: false, error: 'That site is not in the directory' } }
   } catch (error) {
     console.error('site directory remove error:', error)
-    return { status: 500, json: { success: false, error: 'Removing the site failed' } }
+    return { status: 500, json: { success: false, error: 'Removing the sites failed' } }
   }
 }
