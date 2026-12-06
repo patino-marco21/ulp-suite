@@ -5,7 +5,8 @@
  *
  * - load(hosts) asks once for the marks of a whole list. Until the answer the status is 'loading', and a failure is 'failed': the page never shows a
  *   mark it could not load as "No mark" (a person could save over a note they cannot see), and nothing is saved before the marks are loaded.
- * - change(host, patch) shows the change at once and sends it. The changes to one site go one after the other, so the stored state is the last click's;
+ * - change(host, patch) shows the change at once and sends it; it answers true when the server stored it and false when it did not (or when the marks are not
+ *   loaded, so nothing was sent), which is what a menu's "Saved" or "Not saved" line reads. The changes to one site go one after the other, so the stored state is the last click's;
  *   the answer of the last one replaces what is shown (the server's word, not the page's guess), and if it fails the site goes back to what the server
  *   last said and onSaveFailed tells the person. An earlier answer of a site that has a later change on its way is not shown: it would put back a
  *   state the later click has already replaced.
@@ -64,7 +65,7 @@ export function createSiteMarksStore(deps: SiteMarksStoreDeps) {
   const listeners = new Set<() => void>()
   const confirmed = new Map<string, SiteMark>() // what the server last said, per site: only the sites that have a mark
   const pending = new Map<string, number>() // changes of a site that are being sent or are waiting
-  const tails = new Map<string, Promise<void>>() // the last of them: the next one waits for it
+  const tails = new Map<string, Promise<boolean>>() // the last of them: the next one waits for it
 
   const publish = (next: MarksSnapshot) => {
     snapshot = next
@@ -99,8 +100,8 @@ export function createSiteMarksStore(deps: SiteMarksStoreDeps) {
     }
   }
 
-  function change(host: string, patch: SiteMarkPatch): Promise<void> {
-    if (snapshot.status !== 'ready') return Promise.resolve()
+  function change(host: string, patch: SiteMarkPatch): Promise<boolean> {
+    if (snapshot.status !== 'ready') return Promise.resolve(false)
     const current = snapshot.marks[host] ?? null
     const merged = mergeMark(current, patch)
     // Shown at once; the server's answer replaces it. Who and when stay those of the last real change until the server says otherwise.
@@ -121,9 +122,11 @@ export function createSiteMarksStore(deps: SiteMarksStoreDeps) {
         if (stored === null) confirmed.delete(host)
         else confirmed.set(host, stored)
         if (finish()) setMark(host, stored)
+        return true
       } catch (error) {
         if (finish()) setMark(host, confirmed.get(host) ?? null)
         deps.onSaveFailed(error instanceof Error ? error.message : 'The mark was not saved')
+        return false
       }
     })
     tails.set(host, run)

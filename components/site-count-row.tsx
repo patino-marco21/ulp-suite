@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
-import { AlertTriangle, ChevronDown, ChevronUp, MessageSquare } from "lucide-react"
+import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react"
 import { SiteLink } from "@/components/site-link"
-import { MARK_CELL, STATUS_STYLE, SiteMarkCell } from "@/components/site-mark-cell"
+import { MARK_CELL, MarkNoteAction, STATUS_STYLE, SiteMarkCell, SiteNoteLine, type MarkSaver } from "@/components/site-mark-cell"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
 import type { SiteCount } from "@/lib/site-counts-input"
 import { isMarkableHost, type SiteMark, type SiteMarkPatch } from "@/lib/site-marks-input"
@@ -52,23 +52,32 @@ interface SiteRowBodyProps {
   lines?: string[]
   /** What the Site Directory adds under the numbers. */
   extra?: ReactNode
+  /** Saves a change of the site's mark: the note of the opened row can then be added or edited from here. */
+  onMarkChange?: MarkSaver
 }
 
 /**
  * What an opened row shows: the whole note first (the row shows two lines of it), then the numbers, the subdomains with the most rows, the pasted lines
  * of a site that stands for several, and `extra`.
  */
-export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
+export function SiteRowBody({ result, mark, lines, extra, onMarkChange }: SiteRowBodyProps) {
+  const markable = onMarkChange !== undefined && isMarkableHost(result.host)
   return (
     <>
       {mark?.note && (
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Note</p>
+          <div className="mb-1.5 flex min-h-6 items-center justify-between gap-2">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Note</p>
+            {markable && <MarkNoteAction host={result.host} mark={mark} onChange={onMarkChange} />}
+          </div>
           <p className="whitespace-pre-wrap break-words text-xs">{mark.note}</p>
           {mark.updated_by && mark.updated_at && (
             <p className="mt-1 text-[10px] text-muted-foreground">{mark.updated_by}, {formatRelativeTimeInline(mark.updated_at)}</p>
           )}
         </div>
+      )}
+      {!mark?.note && markable && (
+        <div className="-ml-2"><MarkNoteAction host={result.host} mark={mark} onChange={onMarkChange} /></div>
       )}
       {result.count !== null && (
         <p className="text-xs text-muted-foreground">
@@ -120,7 +129,7 @@ interface SiteRowProps {
   /** The site's stored mark, null when it has none. */
   mark: SiteMark | null
   availability: "loading" | "ready" | "failed"
-  onMarkChange: (host: string, patch: SiteMarkPatch) => void
+  onMarkChange: (host: string, patch: SiteMarkPatch) => Promise<boolean> | void
   detail?: SiteRowDetail
 }
 
@@ -161,12 +170,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
             </span>
           )}
           {detail?.category}
-          {mark?.note && (
-            <span className="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
-              <MessageSquare className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-              <span className="line-clamp-2 break-words">{mark.note}</span>
-            </span>
-          )}
+          <SiteNoteLine host={result.host} mark={mark} onChange={patch => onMarkChange(result.host, patch)} lines={2} />
           {result.error && (
             <span className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3 shrink-0" />{result.error}
@@ -203,7 +207,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
 
       {open && expandable && (
         <div className="border-t bg-muted/20 px-4 py-2 space-y-2">
-          <SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />
+          <SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} onMarkChange={patch => onMarkChange(result.host, patch)} />
         </div>
       )}
     </div>

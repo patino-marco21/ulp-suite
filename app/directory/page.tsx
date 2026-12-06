@@ -78,7 +78,7 @@ interface DirectoryRowItemProps {
   selected: boolean
   ui: RowUi
   onSelect: (host: string, range: boolean) => void
-  onMarkChange: (host: string, patch: SiteMarkPatch) => void
+  onMarkChange: (host: string, patch: SiteMarkPatch) => Promise<boolean> | void
   onCategoryChange: (host: string, category: SiteCategory | null) => void
   onRemove: (host: string) => void
   onOpen: (host: string) => void
@@ -96,12 +96,13 @@ const DirectoryRowItem = memo(function DirectoryRowItem({
       site={site}
       mark={mark}
       ui={ui}
+      onMarkChange={patch => onMarkChange(site.host, patch)}
       onBreakdown={() => onBreakdown(site.host)}
       onPaths={() => onPaths(site.host)}
       onRecount={() => onRecount(site.host)}
       onRemove={() => onRemove(site.host)}
     />
-  ), [site, mark, ui, onBreakdown, onPaths, onRecount, onRemove])
+  ), [site, mark, ui, onMarkChange, onBreakdown, onPaths, onRecount, onRemove])
   return (
     <SiteDirectoryRow
       site={site}
@@ -331,9 +332,11 @@ export default function SiteDirectoryPage() {
     setRows(prev => prev.map(s => (s.host === site.host ? site : s)))
   }, [])
 
-  const onMarkChange = useCallback((host: string, patch: SiteMarkPatch) => {
-    void marksStore.change(host, patch).then(() => refreshChipsRef.current())
-  }, [marksStore])
+  const onMarkChange = useCallback((host: string, patch: SiteMarkPatch) =>
+    marksStore.change(host, patch).then(saved => {
+      void refreshChipsRef.current()
+      return saved
+    }), [marksStore])
 
   // Puts sites back in the categories they were in (what Undo does after a move of sites that were named): the sites are grouped by their old category, one
   // request for each.

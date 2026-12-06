@@ -95,3 +95,23 @@ describe('the category labels', () => {
     for (const c of SITE_CATEGORIES) expect(c.label.length, c.label).toBeLessThanOrEqual(22)
   })
 })
+
+describe('the note in the opened row of the Site Directory', () => {
+  const withSaver = (s: DirectorySite, m: SiteMark | null) =>
+    renderToStaticMarkup(createElement(SiteDirectoryDetail, { site: s, mark: m, ui: IDLE_UI, onMarkChange: vi.fn(), onBreakdown: vi.fn(), onPaths: vi.fn(), onRecount: vi.fn(), onRemove: vi.fn() }))
+
+  test('has a button that adds a note when there is none, and edits the one there is, both opening the editor', () => {
+    const none = withSaver(site(), null)
+    expect(none).toContain('Add a note')
+    expect(none).toContain('aria-haspopup="dialog"')
+    const some = withSaver(site(), mark('behind a captcha'))
+    expect(some).toContain('Edit note')
+    expect(some).toContain('behind a captcha')
+    expect(some).not.toContain('Add a note')
+  })
+
+  test('has neither button when the page gave it no way to save a mark', () => {
+    expect(detail(site(), null)).not.toContain('Add a note')
+    expect(detail(site(), mark('behind a captcha'))).not.toContain('Edit note')
+  })
+})

@@ -1,11 +1,11 @@
 "use client"
 
 import { memo, useState, type ReactNode } from "react"
-import { AlertTriangle, ChevronDown, ChevronUp, MessageSquare, Trash2 } from "lucide-react"
+import { AlertTriangle, ChevronDown, ChevronUp, Trash2 } from "lucide-react"
 import { CategoryPicker, CategoryPillButton } from "@/components/category-picker"
 import { fmt } from "@/components/site-count-row"
 import { SiteLink } from "@/components/site-link"
-import { SiteMarkCell, STATUS_STYLE } from "@/components/site-mark-cell"
+import { SiteMarkCell, SiteNoteLine, STATUS_STYLE } from "@/components/site-mark-cell"
 import { directoryResult, type DirectorySite } from "@/lib/site-directory-input"
 import { isMarkableHost, type SiteMark, type SiteMarkPatch } from "@/lib/site-marks-input"
 import type { SiteCategory } from "@/lib/site-categories-input"
@@ -22,7 +22,7 @@ interface SiteDirectoryRowProps {
   mark: SiteMark | null
   selected: boolean
   onSelect: (host: string, range: boolean) => void
-  onMarkChange: (host: string, patch: SiteMarkPatch) => void
+  onMarkChange: (host: string, patch: SiteMarkPatch) => Promise<boolean> | void
   onCategoryChange: (host: string, category: SiteCategory | null) => void
   onRemove: (host: string) => void
   onOpen: (host: string) => void
@@ -66,12 +66,7 @@ export const SiteDirectoryRow = memo(function SiteDirectoryRow({
             <span className={`truncate font-mono text-[13px] ${muted ? "text-muted-foreground" : ""}`} title={site.host}>{site.host}</span>
             <SiteLink host={site.host} />
           </span>
-          {mark?.note && (
-            <span className="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
-              <MessageSquare className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-              <span className="line-clamp-1 break-words">{mark.note}</span>
-            </span>
-          )}
+          <SiteNoteLine host={site.host} mark={mark} onChange={patch => onMarkChange(site.host, patch)} />
           {result.error && (
             <span className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3 shrink-0" />{result.error}
