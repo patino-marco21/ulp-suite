@@ -174,6 +174,43 @@ describe('SiteRow — the arrow, the note and the edge', () => {
   })
 })
 
+describe('SiteRow — a site that several pasted lines were counted as', () => {
+  const lines = ['github.com', 'github.com/bitcoin/bitcoin', 'github.com/ethereum/go-ethereum']
+  const merged = (props: Partial<ComponentProps<typeof SiteRow>> = {}) =>
+    renderToStaticMarkup(createElement(SiteRow, {
+      row: { site: 'github.com', result: counted({ host: 'github.com' }), lines }, mark: null, availability: 'ready', onMarkChange: () => {}, ...props,
+    }))
+
+  test('says how many lines it stands for where a single line says what it was counted as', () => {
+    const out = merged()
+    expect(out).toContain('3 pasted lines')
+    expect(out).not.toContain('counted as')
+  })
+
+  test('a row of one line looks as before: no count of lines, and the counted-as line when the pasted line differs from the host', () => {
+    const out = row({ result: counted({ searched_as: 'corp.example' }) })
+    expect(out).toContain('counted as corp.example')
+    expect(out).not.toContain('pasted line')
+    expect(renderToStaticMarkup(createElement(SiteRow, {
+      row: { site: 'corp.example', result: counted(), lines: ['corp.example'] }, mark: null, availability: 'ready', onMarkChange: () => {},
+    }))).not.toContain('pasted line')
+  })
+
+  test('opens even when the site has no rows, because its lines are in the detail', () => {
+    const out = merged({ row: { site: 'quiet.tld', result: noRows(), lines: ['quiet.tld', 'quiet.tld/a'] } })
+    expect(out).toContain('aria-label="Show the details of quiet.tld"')
+    expect(buttonDepth(out)).toBe(1)
+  })
+
+  test('the opened detail lists every pasted line, and a row of one line lists none', () => {
+    const out = renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null, lines }))
+    expect(out).toContain('Pasted as (3 lines)')
+    for (const line of lines) expect(out).toContain(`>${line}<`)
+    expect(renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null }))).not.toContain('Pasted as')
+    expect(renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null, lines: ['one.tld'] }))).not.toContain('Pasted as')
+  })
+})
+
 describe('SiteRowBody — what an opened row shows', () => {
   const body = (props: Partial<ComponentProps<typeof SiteRowBody>> = {}) =>
     renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null, ...props }))

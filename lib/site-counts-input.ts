@@ -129,14 +129,42 @@ export function orderSiteRows<T extends { result: SiteCount }>(rows: T[], sort: 
   })
 }
 
-const CSV_HEADER = 'site,counted_as,rows,on_host,on_subdomains,subdomains,top_subdomains,note'
+/**
+ * The table's rows with the pasted lines that count to one host made one: `github.com/a` and `github.com/b` are both counted as `github.com`, so they
+ * have the same numbers and are one site. The merged row is named by the host and lists its lines (`lines`, in the order pasted); a host pasted once
+ * keeps its own line as its name and reads as before. An entry that is not a site has no host and stays alone. If the lines of a host were counted in
+ * different requests and one failed, the row takes the one that has a number. The rows given are not changed; the first row of a host is the one kept.
+ */
+export function mergeSiteRows<T extends { site: string; result: SiteCount }>(rows: T[]): Array<T & { lines: string[] }> {
+  const byHost = new Map<string, T & { lines: string[] }>()
+  const merged: Array<T & { lines: string[] }> = []
+  for (const row of rows) {
+    const host = row.result.host
+    const known = host === '' ? undefined : byHost.get(host)
+    if (known === undefined) {
+      const first = { ...row, lines: [row.site] }
+      merged.push(first)
+      if (host !== '') byHost.set(host, first)
+      continue
+    }
+    known.lines.push(row.site)
+    if (known.result.count === null && row.result.count !== null) known.result = row.result
+  }
+  for (const row of merged) if (row.lines.length > 1) row.site = row.result.host
+  return merged
+}
+
+const CSV_HEADER = 'site,counted_as,rows,on_host,on_subdomains,subdomains,top_subdomains,note,pasted'
 
 /** A number as a cell: empty when it was not counted, so a blank is never read as a zero. */
 const numberCell = (n: number | null) => (n === null ? '' : String(n))
 
-/** The counts as a file: one line per site in the order given, the top subdomains in one cell. */
-export function siteCountsCsv(rows: Array<{ site: string; result: SiteCount }>): string {
-  const lines = rows.map(({ site, result }) => [
+/**
+ * The counts as a file: one line per site in the order given, the top subdomains in one cell. A site that stands for several pasted lines
+ * (`mergeSiteRows`) lists them in the last cell; a site pasted once leaves it empty, its line is the first cell.
+ */
+export function siteCountsCsv(rows: Array<{ site: string; result: SiteCount; lines?: string[] }>): string {
+  const lines = rows.map(({ site, result, lines: pasted }) => [
     csvCell(site),
     csvCell(result.host),
     numberCell(result.count),
@@ -145,6 +173,7 @@ export function siteCountsCsv(rows: Array<{ site: string; result: SiteCount }>):
     numberCell(result.subdomains),
     csvCell(result.top_subdomains.map(s => `${s.domain} (${s.count})`).join('; ')),
     csvCell(result.error ?? ''),
+    csvCell(pasted && pasted.length > 1 ? pasted.join('; ') : ''),
   ].join(','))
   return [CSV_HEADER, ...lines].join('\n')
 }

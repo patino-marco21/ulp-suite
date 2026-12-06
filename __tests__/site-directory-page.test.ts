@@ -134,7 +134,7 @@ describe('the row and its detail', () => {
 
 describe('the note of a mark in an opened row', () => {
   test('the shared row body shows it (the whole note, first), so the Directory\'s own detail does not repeat it', () => {
-    expect(row).toContain('<SiteRowBody result={result} mark={mark} extra={detail?.body} />')
+    expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />')
     expect(detail).not.toContain('mark?.note')
     expect(detail).not.toContain('Note: ')
   })

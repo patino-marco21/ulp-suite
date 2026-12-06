@@ -11,6 +11,8 @@ import { isMarkableHost, type SiteMark, type SiteMarkPatch } from "@/lib/site-ma
 export interface CountRow {
   site: string
   result: SiteCount
+  /** The pasted lines this row stands for, when it stands for more than one (`mergeSiteRows`): the row is then named by the host. */
+  lines?: string[]
 }
 
 export const fmt = (n: number | null) => (n === null ? "—" : n.toLocaleString())
@@ -43,12 +45,17 @@ export interface SiteRowDetail {
 interface SiteRowBodyProps {
   result: SiteCount
   mark: SiteMark | null
+  /** The pasted lines the site stands for; listed when there is more than one. */
+  lines?: string[]
   /** What the Site Directory adds under the numbers. */
   extra?: ReactNode
 }
 
-/** What an opened row shows: the whole note first (the row shows two lines of it), then the numbers, the subdomains with the most rows, and `extra`. */
-export function SiteRowBody({ result, mark, extra }: SiteRowBodyProps) {
+/**
+ * What an opened row shows: the whole note first (the row shows two lines of it), then the numbers, the subdomains with the most rows, the pasted lines
+ * of a site that stands for several, and `extra`.
+ */
+export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
   return (
     <>
       {mark?.note && (
@@ -87,6 +94,14 @@ export function SiteRowBody({ result, mark, extra }: SiteRowBodyProps) {
           </ul>
         </div>
       )}
+      {lines !== undefined && lines.length > 1 && (
+        <div>
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Pasted as ({lines.length.toLocaleString()} lines)</p>
+          <ul className="max-h-48 overflow-auto text-xs font-mono">
+            {lines.map(line => <li key={line} className="truncate py-0.5" title={line}>{line}</li>)}
+          </ul>
+        </div>
+      )}
       {extra}
     </>
   )
@@ -103,8 +118,9 @@ interface SiteRowProps {
 
 export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteRowProps) {
   const [open, setOpen] = useState(false)
-  const { site, result } = row
-  const expandable = detail !== undefined || (result.count ?? 0) > 0 || Boolean(mark?.note)
+  const { site, result, lines } = row
+  const merged = lines !== undefined && lines.length > 1
+  const expandable = detail !== undefined || (result.count ?? 0) > 0 || Boolean(mark?.note) || merged
   const muted = !result.error && result.count === 0
   const toggle = () => {
     if (!expandable) return
@@ -129,7 +145,9 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
             <span className={`font-mono text-xs truncate ${muted ? "text-muted-foreground" : ""}`} title={site}>{site}</span>
             <SiteLink host={result.host} />
           </span>
-          {result.searched_as && (
+          {merged ? (
+            <span className="block text-[10px] text-muted-foreground truncate">{lines.length.toLocaleString()} pasted lines</span>
+          ) : result.searched_as && (
             <span className="block text-[10px] text-muted-foreground truncate" title={`Counted as ${result.searched_as}`}>
               counted as {result.searched_as}
             </span>
@@ -176,7 +194,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
 
       {open && expandable && (
         <div className="border-t bg-muted/20 px-4 py-2 space-y-2">
-          <SiteRowBody result={result} mark={mark} extra={detail?.body} />
+          <SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />
         </div>
       )}
     </div>

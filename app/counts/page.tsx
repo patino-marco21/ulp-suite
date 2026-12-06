@@ -15,7 +15,7 @@ import { localToUtcIso } from "@/lib/imported-window"
 import { ImportedWindowFilter, EMPTY_IMPORTED_WINDOW, type ImportedWindowValue } from "@/components/imported-window-filter"
 import { parseBatchText } from "@/lib/batch-input"
 import {
-  SITE_COUNTS_MAX_PER_LIST, SITE_COUNTS_REQUEST_SIZE, nextSiteSort, orderSiteRows, planSites, siteCountsCsv, splitRequests,
+  SITE_COUNTS_MAX_PER_LIST, SITE_COUNTS_REQUEST_SIZE, mergeSiteRows, nextSiteSort, orderSiteRows, planSites, siteCountsCsv, splitRequests,
   type SiteCount, type SiteSort, type SiteSortKey,
 } from "@/lib/site-counts-input"
 import { markFilterCounts, markRank, markStateOf, matchesMarkFilter, type MarkFilter, type MarkState, type SiteMarkPatch } from "@/lib/site-marks-input"
@@ -76,10 +76,13 @@ export default function SiteCountsPage() {
   const markStateOfRow = (row: CountRow): MarkState => markStateOf(row.result.host, marksSnap.marks, marksLoaded)
   const effectiveFilter: MarkFilter = marksLoaded ? markFilter : "all"
   const markAvailability = marksSnap.status === "ready" ? "ready" : marksSnap.status === "failed" ? "failed" : "loading"
+  // The lines that count to one host are one site (`github.com/a` and `github.com/b` are both github.com), so the table, the badges, the totals and the
+  // chips all work on the sites, not on the lines pasted.
+  const siteRows = useMemo(() => mergeSiteRows(rows), [rows])
   // The rows as the table shows them, which is also the order and the content of the CSV: sorted, then narrowed by the mark chip.
-  const ordered = orderSiteRows(rows, sort, row => markRank(markStateOfRow(row)))
+  const ordered = orderSiteRows(siteRows, sort, row => markRank(markStateOfRow(row)))
   const shown = ordered.filter(row => matchesMarkFilter(markStateOfRow(row), effectiveFilter))
-  const chipCounts = markFilterCounts(rows.map(markStateOfRow))
+  const chipCounts = markFilterCounts(siteRows.map(markStateOfRow))
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
   const onMarkChange = (host: string, patch: SiteMarkPatch) => { void marksStore.change(host, patch) }
 
@@ -158,13 +161,11 @@ export default function SiteCountsPage() {
     URL.revokeObjectURL(url)
   }
 
-  // Two spellings of one site are two lines but one site: the totals count each host once.
-  const byHost = new Map<string, number>()
-  for (const { result } of rows) if (result.host && result.count !== null) byHost.set(result.host, result.count)
-  const totalRows = Array.from(byHost.values()).reduce((a, b) => a + b, 0)
-  const withRows = rows.filter(r => r.result.found).length
-  const notCounted = rows.filter(r => r.result.error).length
-  const none = rows.length - withRows - notCounted
+  // One row per site, so each host is counted once in every total.
+  const totalRows = siteRows.reduce((sum, r) => sum + (r.result.count ?? 0), 0)
+  const withRows = siteRows.filter(r => r.result.found).length
+  const notCounted = siteRows.filter(r => r.result.error).length
+  const none = siteRows.length - withRows - notCounted
 
   return (
     <div className="flex h-full flex-col">
@@ -304,11 +305,13 @@ export default function SiteCountsPage() {
               {rows.length > 0 && (
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Badge variant="secondary">{rows.length.toLocaleString()} counted</Badge>
+                    <Badge variant="secondary">{siteRows.length.toLocaleString()} counted</Badge>
                     <Badge variant={withRows > 0 ? "destructive" : "outline"}>{withRows.toLocaleString()} with rows</Badge>
                     <Badge variant="outline">{none.toLocaleString()} with none</Badge>
                     {notCounted > 0 && <Badge variant="outline" className="text-amber-600 border-amber-500/50">{notCounted.toLocaleString()} not counted</Badge>}
-                    <span className="text-xs text-muted-foreground">{totalRows.toLocaleString()} rows in all</span>
+                    <span className="text-xs text-muted-foreground">
+                      {totalRows.toLocaleString()} rows in all{siteRows.length < rows.length ? ` · from ${rows.length.toLocaleString()} pasted lines` : ""}
+                    </span>
                   </div>
                   <Button size="sm" variant="outline" onClick={downloadCSV}>
                     <Download className="mr-1.5 h-3.5 w-3.5" />Export CSV{effectiveFilter !== "all" ? ` (${shown.length.toLocaleString()})` : ""}
@@ -321,7 +324,7 @@ export default function SiteCountsPage() {
                   <SiteMarkFilter value={effectiveFilter} counts={chipCounts} disabled={!marksLoaded} onChange={setMarkFilter} />
                   {effectiveFilter !== "all" && (
                     <span className="text-xs text-muted-foreground">
-                      Showing {shown.length.toLocaleString()} of {rows.length.toLocaleString()} ·{" "}
+                      Showing {shown.length.toLocaleString()} of {siteRows.length.toLocaleString()} ·{" "}
                       <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setMarkFilter("all")}>Show all</button>
                     </span>
                   )}
