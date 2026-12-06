@@ -21,6 +21,8 @@ import {
 import { markFilterCounts, markRank, markStateOf, matchesMarkFilter, type MarkFilter, type MarkState, type SiteMarkPatch } from "@/lib/site-marks-input"
 import { createSiteMarksStore } from "@/lib/site-marks-client"
 import { COLS, SiteRow, type CountRow } from "@/components/site-count-row"
+import { SiteCountMore } from "@/components/site-count-more"
+import { useSiteExtras } from "@/hooks/use-site-extras"
 import { SiteMarkFilter } from "@/components/site-mark-filter"
 import { SortHeader } from "@/components/site-sort-header"
 
@@ -50,6 +52,8 @@ export default function SiteCountsPage() {
   const [subdomainsCounted, setSubdomainsCounted] = useState(true)
   const [stopped, setStopped] = useState(false)
   const [importedWindow, setImportedWindow] = useState<ImportedWindowValue>(EMPTY_IMPORTED_WINDOW)
+  // Whether the rows on screen were counted over a window: the paths and the split of an opened row are not, and the row says so.
+  const [countedInWindow, setCountedInWindow] = useState(false)
   // The column the table is sorted by (null: the default order). It is a way of looking at the rows, so counting again keeps it.
   const [sort, setSort] = useState<SiteSort | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -64,6 +68,9 @@ export default function SiteCountsPage() {
     [toast],
   )
   const marksSnap = useSyncExternalStore(marksStore.subscribe, marksStore.getSnapshot, marksStore.getSnapshot)
+  // The paths, the split and the category of an opened row (design: docs/superpowers/specs/2026-12-06-site-counts-paths-and-split-design.md): read from the
+  // Site Directory, which keeps them for every site counted, when the row is opened.
+  const extras = useSiteExtras((title, description) => toast({ title, description, variant: "destructive" }))
   // The chip that narrows the table by mark. Like the sort, it is a way of looking at the rows, so counting again keeps it.
   const [markFilter, setMarkFilter] = useState<MarkFilter>("all")
 
@@ -105,6 +112,7 @@ export default function SiteCountsPage() {
     setStopped(false)
     setRows([])
     setSubdomainsCounted(true)
+    setCountedInWindow(Boolean(importedAfterIso || importedBeforeIso))
     setProgress({ done: 0, total: sites.length })
     // The marks of the whole list, asked for once alongside the first request, so a row arrives with its mark.
     void marksStore.load(planSites(sites).hosts)
@@ -351,6 +359,22 @@ export default function SiteCountsPage() {
                     mark={marksSnap.marks[row.result.host] ?? null}
                     availability={markAvailability}
                     onMarkChange={onMarkChange}
+                    detail={(row.result.count ?? 0) > 0 ? {
+                      onOpen: () => extras.open(row.result.host),
+                      body: (
+                        <SiteCountMore
+                          host={row.result.host}
+                          site={extras.siteOf(row.result.host)}
+                          stored={extras.storedOf(row.result.host)}
+                          ui={extras.uiOf(row.result.host)}
+                          windowed={countedInWindow}
+                          onReload={() => extras.open(row.result.host)}
+                          onPaths={() => extras.readPaths(row.result.host)}
+                          onBreakdown={() => extras.readSplit(row.result.host)}
+                          onCategory={category => extras.setCategory(row.result.host, category)}
+                        />
+                      ),
+                    } : undefined}
                   />
                 ))}
                 {rows.length > 0 && shown.length === 0 && (

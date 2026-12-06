@@ -56,7 +56,7 @@ The click is the demand: opening a row that has none reads them (together with t
 
 - A **folders** view (everything under `/applications` as one line), which would merge locale variants of a page. It needs a second grouping over the same rows.
 - An automatic refresh of the stored paths after an import.
-- Paths on the Site Counts page (its rows are not stored, and a count of 100 sites would then read every site's urls).
+- Paths on the Site Counts page: **done 2026-12-06** (`2026-12-06-site-counts-paths-and-split-design.md`): counted sites are kept in the directory, and the paths are read when a row is opened, never for the whole count.
 
 ## The arrow
 

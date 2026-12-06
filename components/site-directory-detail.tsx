@@ -7,7 +7,7 @@ import { BreakdownBar, BreakdownLegend } from "@/components/breakdown-bar"
 import { fmt } from "@/components/site-count-row"
 import { SiteLink } from "@/components/site-link"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
-import { breakdownNote, formatShare, pathsNote, type DirectorySite } from "@/lib/site-directory-input"
+import { breakdownNote, formatShare, pathsNote, type Breakdown, type DirectorySite, type SitePaths } from "@/lib/site-directory-input"
 import type { SiteMark } from "@/lib/site-marks-input"
 
 const ago = formatRelativeTimeInline
@@ -25,7 +25,7 @@ export interface RowUi {
 export const IDLE_UI: RowUi = { breakdown: "idle", error: null, paths: "idle", pathsError: null, recounting: false }
 
 /** The wait for a split or for paths. A very broad site takes several seconds, so after four the note says so; it owns its timer so the page does not render for it. */
-function WorkingNote({ label = "Working out the split…" }: { label?: string }) {
+export function WorkingNote({ label = "Working out the split…" }: { label?: string }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const id = setTimeout(() => setSlow(true), 4000)
@@ -39,7 +39,7 @@ function WorkingNote({ label = "Working out the split…" }: { label?: string })
 }
 
 /** One block of the opened row: a small heading (with what it is a part of, when it is, and an action of the block at its right end) and its content. */
-function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="min-w-0 space-y-2">
       <div className="flex min-h-6 items-center justify-between gap-2">
@@ -54,7 +54,99 @@ function Section({ title, hint, action, children }: { title: string; hint?: stri
   )
 }
 
-const Quiet = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>
+export const Quiet = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>
+
+interface PathsSectionProps {
+  paths: SitePaths | null
+  /** The sentence for paths read over another number of rows than the site has now (`pathsNote`); null when there is none. */
+  note: string | null
+  /** The site has no rows, so there is nothing to read. */
+  empty: boolean
+  ui: RowUi
+  onPaths: () => void
+}
+
+/**
+ * The paths with the most rows of a site, each with its rows, its share and the arrow that opens it; under them what they were read over, and Refresh and
+ * Try again. The Site Directory's opened row and the Site Counts row show the same block.
+ */
+export function PathsSection({ paths, note, empty, ui, onPaths }: PathsSectionProps) {
+  return (
+    <Section
+      title="Paths with the most rows"
+      action={!empty && paths && ui.paths !== "working" ? (
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground" onClick={onPaths}>Refresh</Button>
+      ) : undefined}
+    >
+      {empty && <Quiet>No rows, so no paths.</Quiet>}
+      {!empty && ui.paths === "working" && <WorkingNote label="Reading the paths…" />}
+      {!empty && ui.paths !== "working" && paths && paths.items.length > 0 && (
+        <ul className="divide-y divide-border/60">
+          {paths.items.map(item => (
+            <li key={item.path} className="flex items-center justify-between gap-4 py-1">
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-mono text-xs" title={item.path}>{item.path}</span>
+                <SiteLink address={item.path} />
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                {item.count.toLocaleString()}
+                {paths.with_path > 0 && <span className="ml-2 inline-block w-12 text-right">{formatShare((item.count / paths.with_path) * 100)}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!empty && ui.paths !== "working" && paths && paths.items.length === 0 && <Quiet>No paths: every row is the bare host.</Quiet>}
+      {paths && ui.paths !== "working" && (
+        <p className="text-xs text-muted-foreground">
+          {paths.with_path.toLocaleString()} with a path · {paths.no_path.toLocaleString()} host only
+          {paths.left_out > 0 ? ` · ${paths.left_out.toLocaleString()} left out (not an address)` : ""} · read {ago(paths.at)}.{note ? ` ${note}` : ""}
+        </p>
+      )}
+      {ui.paths === "failed" && (
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <span className="text-xs text-amber-600 dark:text-amber-400">{ui.pathsError ?? "The paths could not be read."}</span>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onPaths}>Try again</Button>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+interface SplitSectionProps {
+  breakdown: Breakdown | null
+  /** The sentence for a split made over another number of rows than the site has now (`breakdownNote`); null when there is none. */
+  note: string | null
+  /** The site has no rows, so there is nothing to split. */
+  empty: boolean
+  ui: RowUi
+  onBreakdown: () => void
+}
+
+/** The split of a site's logins by type across the width, with when it was worked out, and Try again. Shared by the Site Directory and Site Counts. */
+export function SplitSection({ breakdown, note, empty, ui, onBreakdown }: SplitSectionProps) {
+  return (
+    <Section title="Logins by type">
+      {empty && <Quiet>No rows, so nothing to split.</Quiet>}
+      {!empty && ui.breakdown === "working" && <WorkingNote />}
+      {!empty && ui.breakdown !== "working" && breakdown && (
+        <div className="space-y-2">
+          <BreakdownBar breakdown={breakdown} className="h-2.5" />
+          <BreakdownLegend breakdown={breakdown} />
+          <p className="text-xs text-muted-foreground">
+            Worked out {ago(breakdown.at)}.{note ? ` ${note}` : ""}
+          </p>
+        </div>
+      )}
+      {ui.breakdown === "failed" && (
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <span className="text-xs text-amber-600 dark:text-amber-400">{ui.error ?? "The split could not be worked out."}</span>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onBreakdown}>Try again</Button>
+        </div>
+      )}
+    </Section>
+  )
+}
 
 interface SiteDirectoryDetailProps {
   site: DirectorySite
@@ -135,65 +227,10 @@ export function SiteDirectoryDetail({ site, mark, ui, onBreakdown, onPaths, onRe
           )}
         </Section>
 
-        <Section
-          title="Paths with the most rows"
-          action={site.count !== 0 && paths && ui.paths !== "working" ? (
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground" onClick={onPaths}>Refresh</Button>
-          ) : undefined}
-        >
-          {site.count === 0 && <Quiet>No rows, so no paths.</Quiet>}
-          {site.count !== 0 && ui.paths === "working" && <WorkingNote label="Reading the paths…" />}
-          {site.count !== 0 && ui.paths !== "working" && paths && paths.items.length > 0 && (
-            <ul className="divide-y divide-border/60">
-              {paths.items.map(item => (
-                <li key={item.path} className="flex items-center justify-between gap-4 py-1">
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate font-mono text-xs" title={item.path}>{item.path}</span>
-                    <SiteLink address={item.path} />
-                  </span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {item.count.toLocaleString()}
-                    {paths.with_path > 0 && <span className="ml-2 inline-block w-12 text-right">{formatShare((item.count / paths.with_path) * 100)}</span>}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {site.count !== 0 && ui.paths !== "working" && paths && paths.items.length === 0 && <Quiet>No paths: every row is the bare host.</Quiet>}
-          {paths && ui.paths !== "working" && (
-            <p className="text-xs text-muted-foreground">
-              {paths.with_path.toLocaleString()} with a path · {paths.no_path.toLocaleString()} host only
-              {paths.left_out > 0 ? ` · ${paths.left_out.toLocaleString()} left out (not an address)` : ""} · read {ago(paths.at)}.{staleNote ? ` ${staleNote}` : ""}
-            </p>
-          )}
-          {ui.paths === "failed" && (
-            <div className="flex flex-wrap items-center gap-2" role="alert">
-              <span className="text-xs text-amber-600 dark:text-amber-400">{ui.pathsError ?? "The paths could not be read."}</span>
-              <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onPaths}>Try again</Button>
-            </div>
-          )}
-        </Section>
+        <PathsSection paths={paths} note={staleNote} empty={site.count === 0} ui={ui} onPaths={onPaths} />
       </div>
 
-      <Section title="Logins by type">
-        {site.count === 0 && <Quiet>No rows, so nothing to split.</Quiet>}
-        {site.count !== 0 && ui.breakdown === "working" && <WorkingNote />}
-        {site.count !== 0 && ui.breakdown !== "working" && breakdown && (
-          <div className="space-y-2">
-            <BreakdownBar breakdown={breakdown} className="h-2.5" />
-            <BreakdownLegend breakdown={breakdown} />
-            <p className="text-xs text-muted-foreground">
-              Worked out {ago(breakdown.at)}.{note ? ` ${note}` : ""}
-            </p>
-          </div>
-        )}
-        {ui.breakdown === "failed" && (
-          <div className="flex flex-wrap items-center gap-2" role="alert">
-            <span className="text-xs text-amber-600 dark:text-amber-400">{ui.error ?? "The split could not be worked out."}</span>
-            <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onBreakdown}>Try again</Button>
-          </div>
-        )}
-      </Section>
+      <SplitSection breakdown={breakdown} note={note} empty={site.count === 0} ui={ui} onBreakdown={onBreakdown} />
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
         <span>

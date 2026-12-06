@@ -33,8 +33,9 @@ export const COLS = {
 }
 
 /**
- * What the Site Directory adds to a row (the Site Counts page passes none): it opens every row, not only those with rows, shows `cell` in the row at
- * wide widths and `body` under the numbers of the detail, and is told when the row is opened.
+ * What a page adds to a row: it opens the row (even one the counts would not open), shows `cell` in the row at wide widths when it has one, and `body` under
+ * the numbers of the detail, and is told when the row is opened. The Site Counts page passes a `body` and `onOpen` for a site with rows (its paths and its
+ * split); it has no `cell`, so the columns of its header still line up.
  */
 export interface SiteRowDetail {
   body: ReactNode
@@ -62,7 +63,7 @@ export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
     <>
       {mark?.note && (
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Note</p>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Note</p>
           <p className="whitespace-pre-wrap break-words text-xs">{mark.note}</p>
           {mark.updated_by && mark.updated_at && (
             <p className="mt-1 text-[10px] text-muted-foreground">{mark.updated_by}, {formatRelativeTimeInline(mark.updated_at)}</p>
@@ -79,7 +80,7 @@ export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
       )}
       {result.top_subdomains.length > 0 && (
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">
             Subdomains with the most rows{result.subdomains !== null && result.subdomains > result.top_subdomains.length
               ? ` (${result.top_subdomains.length} of ${result.subdomains.toLocaleString()})` : ""}
           </p>
@@ -98,7 +99,7 @@ export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
       )}
       {lines !== undefined && lines.length > 1 && (
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Pasted as ({lines.length.toLocaleString()} lines)</p>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Pasted as ({lines.length.toLocaleString()} lines)</p>
           <ul className="max-h-48 overflow-auto text-xs font-mono">
             {lines.map(line => (
               <li key={line} className="flex items-center gap-1 py-0.5">
@@ -181,7 +182,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
         <span className={`${COLS.host} text-xs tabular-nums text-muted-foreground`}>{fmt(result.host_count)}</span>
         <span className={`${COLS.subs} text-xs tabular-nums text-muted-foreground`}>{fmt(result.subdomain_count)}</span>
         <span className={`${COLS.distinct} text-xs tabular-nums text-muted-foreground`}>{fmt(result.subdomains)}</span>
-        {detail && <span className={COLS.split}>{detail.cell}</span>}
+        {detail?.cell !== undefined && <span className={COLS.split}>{detail.cell}</span>}
         <span className={COLS.chevron}>
           {expandable && (
             <button
