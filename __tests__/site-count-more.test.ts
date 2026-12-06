@@ -1,9 +1,9 @@
 import { describe, test, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createElement } from 'react'
+import { Fragment, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { SiteCountMore } from '@/components/site-count-more'
+import { siteCountParts } from '@/components/site-count-more'
 import { IDLE_UI, type RowUi } from '@/components/site-directory-detail'
 import { partsToRead } from '@/hooks/use-site-extras'
 import type { StoredState } from '@/hooks/use-site-extras'
@@ -23,13 +23,29 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   ...over,
 })
 
-const more = (over: { site?: DirectorySite | null; stored?: StoredState; ui?: RowUi; windowed?: boolean } = {}) =>
-  renderToStaticMarkup(createElement(SiteCountMore, {
+const partsOf = (over: { site?: DirectorySite | null; stored?: StoredState; ui?: RowUi; windowed?: boolean } = {}) =>
+  siteCountParts({
     host: 'corp.example', site: site(), stored: 'ready', ui: IDLE_UI, windowed: false,
     onReload: vi.fn(), onPaths: vi.fn(), onBreakdown: vi.fn(), onCategory: vi.fn(), ...over,
-  }))
+  })
+/** The three places together, in the order they are on screen. */
+const more = (over: Parameters<typeof partsOf>[0] = {}) => {
+  const parts = partsOf(over)
+  return renderToStaticMarkup(createElement(Fragment, null, parts.meta, parts.beside, parts.below))
+}
 
 describe('what an opened Site Counts row adds: the paths, the split and the category', () => {
+  test('goes in three places: the category at the end of the numbers, the paths next to the subdomains, the split under them', () => {
+    const parts = partsOf()
+    const html = (node: unknown) => renderToStaticMarkup(createElement(Fragment, null, node as never))
+    expect(html(parts.meta)).toContain('Add a category')
+    expect(html(parts.meta)).not.toContain('Paths with the most rows')
+    expect(html(parts.beside)).toContain('Paths with the most rows')
+    expect(html(parts.beside)).not.toContain('Logins by type')
+    expect(html(parts.below)).toContain('Logins by type')
+    expect(html(parts.below)).not.toContain('Paths with the most rows')
+  })
+
   test('the paths are listed with their rows and shares, each with the arrow that opens it in another tab', () => {
     const out = more()
     expect(out).toContain('Paths with the most rows')
@@ -117,14 +133,15 @@ describe('the Site Counts page', () => {
   const hook = read('hooks/use-site-extras.ts')
 
   test('gives a detail to a row only when the counts found rows for the site, and the detail reads when the row is opened', () => {
-    expect(page).toContain('detail={(row.result.count ?? 0) > 0 ? {')
-    expect(page).toContain('onOpen: () => extras.open(row.result.host)')
-    expect(page).toContain('<SiteCountMore')
+    expect(page).toContain('detail={(row.result.count ?? 0) > 0 ? countDetail(row) : undefined}')
+    expect(page).toContain('onOpen: () => extras.open(host)')
+    expect(page).toContain('siteCountParts({')
+    expect(page).toContain('meta: parts.meta, beside: parts.beside, body: parts.below')
   })
 
   test('remembers whether the rows were counted over a window at the time of the count, not at the time of the look', () => {
     expect(page).toContain('setCountedInWindow(Boolean(importedAfterIso || importedBeforeIso))')
-    expect(page).toContain('windowed={countedInWindow}')
+    expect(page).toContain('windowed: countedInWindow')
   })
 
   test('the hook reads the kept record of the one host first, and the heavy reads are the directory routes the Directory uses', () => {

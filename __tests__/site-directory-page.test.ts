@@ -117,7 +117,7 @@ describe('the row and its detail', () => {
     expect(row).toContain('const expandable = detail !== undefined || (result.count ?? 0) > 0')
     expect(row).toContain('detail?.onOpen?.()')
     expect(row).toContain('{detail?.body}')
-    expect(countsPage).toContain('detail={(row.result.count ?? 0) > 0 ? {')
+    expect(countsPage).toContain('detail={(row.result.count ?? 0) > 0 ? countDetail(row) : undefined}')
     expect(countsPage).not.toContain('cell:')
     expect(row).toContain('detail?.cell !== undefined')
   })
@@ -137,7 +137,7 @@ describe('the row and its detail', () => {
 
 describe('the note of a mark in an opened row', () => {
   test('the opened row of the Directory shows it first, whole, once (the Site Counts row keeps its own body, which shows it the same way)', () => {
-    expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} onMarkChange={patch => onMarkChange(result.host, patch)} />')
+    expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} meta={detail?.meta} beside={detail?.beside} onMarkChange={patch => onMarkChange(result.host, patch)} />')
     expect(detail).toContain('{mark?.note && (')
     expect(detail.indexOf('mark?.note')).toBeLessThan(detail.indexOf('Subdomains with the most rows'))
     expect(detail).toContain('whitespace-pre-wrap')
