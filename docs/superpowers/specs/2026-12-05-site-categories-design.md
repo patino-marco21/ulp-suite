@@ -1,7 +1,7 @@
 # Site categories: every site on the Directory sorted into one of 21 categories — Design
 
 Date: 2026-12-05
-Status: **implemented** (SQLite and the page; no ClickHouse change, so no rehearsal). Related: `2026-11-21-site-directory-design.md` (the page this extends), `2026-10-29-site-marks-design.md` (the host key and the chip pattern it shares).
+Status: **implemented**, then **the page redesigned the same day** (see "The page, redesigned" at the end, which replaces "The page" and "Routes" above where they differ). SQLite and the page; no ClickHouse change, so no rehearsal. Related: `2026-11-21-site-directory-design.md` (the page this extends), `2026-10-29-site-marks-design.md` (the host key and the chip pattern it shares).
 The sites in this file are made up: the owner's lists and the seed stay on the owner's machine (`.scratch/`, which git ignores).
 
 ## Why
@@ -50,3 +50,17 @@ SQLite table `site_categories (host PK, category, source 'manual'|'seed', update
 - A category pill on the Site Counts page (the marks are there; the categories would need their own read, as the marks have `POST /api/lookup/marks`).
 - Sorting a site automatically when it is first counted. A new site starts "not sorted yet" and is sorted by hand or in bulk.
 - More than one category per site, and categories made in the page: the list is in code.
+
+## The page, redesigned (2026-12-05, evening)
+
+The first page was judged unacceptable by the owner, and on the page itself it was: four rows of chips (21 of them for the categories) pushed the list below the fold, the category was a tiny native select, and removing a site was a button inside the opened row. It is for a laptop or a bigger screen only (the owner said so), so there is no phone layout and the page is built for about 1280 to 1600 px.
+
+- **Layout.** A permanent category list down the left (like folders: All sites, Not sorted yet, then Crypto and Not crypto with their categories, each with the number its chip promised). One toolbar line above the list: search, With rows / No rows / All, Mark, Sort. The list is the page.
+- **Move.** A category is a button on each row that opens a menu of every category under its group, the current one ticked, "Not sorted yet (take the category off)" at the foot.
+- **Remove.** A trash button at the end of every row, always visible. It asks first, in a dialog that names the site, says what is lost (its counts) and what is kept (its category and mark; it comes back, with its history reset, if it is counted again).
+- **Select.** A checkbox on each row (Shift for a range) and one in the header. With sites selected the bar above the list becomes "N selected · Move to category · Remove · Clear selection", with "Select all N that match" when every loaded site is ticked and there are more. The bar is always there and always 56 px, and the toolbar is always one line, so nothing moves under the pointer when a site is ticked or a filter chosen (a first version put a second row under the toolbar and a taller bar over the list, and a run of two clicks landed on the wrong row; found by driving the page).
+- **What narrows the list** is named in the bar as tags that each come off with a click, with Clear filters.
+- **Sort.** The Sort menu lists every sort both ways (rows, on the site, on subdomains, subdomains, mark); the Rows and Mark headings still sort by click. The three subdomain numbers and the split are in the opened row, not in the list: with the app's menu and the category list beside it, a laptop leaves about 800 px for the list, and the columns did not fit (at 1600 px the site name was squeezed to nothing).
+- **A bug no test saw:** the category button did not pass its ref and click on to the `<button>`, so the menu never opened. A test now checks the trigger's props land on the button.
+
+Routes: `POST /api/lookup/categories` takes `{ category, hosts }` as well as `{ category, query, expect }`; `DELETE /api/lookup/directory` takes `{ host }`, `{ hosts }` or `{ query, expect }`. A list is at most 2,000 hosts; a query must narrow the list (the rows filter counts), so one request is never "everything"; `expect` answers 409 and changes nothing if the list is not the number shown. "No rows" + select all + Remove is the way to clear the sites with nothing in them.

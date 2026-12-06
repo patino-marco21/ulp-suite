@@ -42,7 +42,6 @@ interface SiteDirectoryDetailProps {
 
 /** What an opened directory row adds to the Site Counts detail: when the numbers were taken, the split by login type, the site's history and its actions. */
 export function SiteDirectoryDetail({ site, ui, onBreakdown, onRecount, onRemove }: SiteDirectoryDetailProps) {
-  const [armed, setArmed] = useState(false)
   const note = breakdownNote(site)
   const { breakdown } = site
 
@@ -83,11 +82,7 @@ export function SiteDirectoryDetail({ site, ui, onBreakdown, onRecount, onRemove
         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={ui.recounting} onClick={onRecount}>
           {ui.recounting && <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />}Recount
         </Button>
-        {armed ? (
-          <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={onRemove} onBlur={() => setArmed(false)} autoFocus>Click again to remove</Button>
-        ) : (
-          <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => setArmed(true)}>Remove</Button>
-        )}
+        <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground hover:text-red-500" onClick={onRemove}>Remove from the directory</Button>
       </div>
     </div>
   )

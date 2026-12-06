@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import {
+  SORT_CHOICES, sortChoiceValue, sortOfChoice,
   DIRECTORY_PAGE_SIZE, breakdownNote, breakdownShares, breakdownTotal, directoryParams, directoryQueryFromParams, directoryResult, formatShare,
   needsBreakdown, statusLine, type DirectorySite,
 } from '@/lib/site-directory-input'
@@ -8,6 +9,28 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-11-21 10:00:00', last_counted_at: '2026-11-21 10:00:00', times_counted: 1,
   count: 30, host_count: 10, subdomain_count: 20, subdomains: 2, top_subdomains: [{ domain: 'app.corp.example', count: 15 }],
   counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, mark: null, category: null, ...over,
+})
+
+describe('the Sort menu', () => {
+  test('has the default first, a unique value for every choice, and reads each sort back to itself', () => {
+    expect(SORT_CHOICES[0]).toMatchObject({ value: 'default', sort: null })
+    expect(new Set(SORT_CHOICES.map(c => c.value)).size).toBe(SORT_CHOICES.length)
+    for (const choice of SORT_CHOICES) expect(sortChoiceValue(sortOfChoice(choice.value))).toBe(choice.value)
+  })
+
+  test('covers every column the list can be sorted by, both ways (the default being "most rows")', () => {
+    for (const key of ['count', 'host_count', 'subdomain_count', 'subdomains', 'mark'] as const) {
+      for (const direction of ['asc', 'desc'] as const) {
+        const there = SORT_CHOICES.some(c => (c.sort === null ? key === 'count' && direction === 'desc' : c.sort.key === key && c.sort.direction === direction))
+        expect(there, `${key} ${direction}`).toBe(true)
+      }
+    }
+  })
+
+  test('a sort it does not know, or a value it does not know, is the default order', () => {
+    expect(sortChoiceValue(null)).toBe('default')
+    expect(sortOfChoice('nonsense')).toBeNull()
+  })
 })
 
 describe('formatShare', () => {

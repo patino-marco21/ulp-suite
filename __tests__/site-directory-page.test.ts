@@ -34,7 +34,7 @@ describe('the Site Directory page — one endless list', () => {
     expect(page).toContain('/api/lookup/directory?')
     expect(page).toContain('"/api/lookup/directory/breakdown"')
     expect(page).toContain('"/api/lookup/directory/status"')
-    expect(page).toContain('method: "DELETE"')
+    expect(page).toContain('sendJson("DELETE", body)')
     expect(page).toContain('"/api/lookup/counts"')
   })
 
@@ -77,7 +77,7 @@ describe('the Site Directory page — one endless list', () => {
 
   test('a sort, a chip and the typed search (after a pause) replace the list and scroll back to the top', () => {
     expect(page).toContain('nextSiteSort(')
-    expect(page).toContain('}, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore])')
+    expect(page).toContain('}, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore, clearSelection])')
     expect(page).toContain('setTimeout(() => setApplied(search.trim()), 300)')
     expect(load).toContain('scrollListToTop(listBoxRef.current)')
     // the document scrolls in this layout, not the list's box: found only by driving the page (a sort while far down fetched every page again)
@@ -92,7 +92,7 @@ describe('the Site Directory page — one endless list', () => {
   })
 
   test('the rows are memoised and fed stable callbacks (thousands of rows must not render again for a poll or a click)', () => {
-    expect(page).toContain('const DirectoryRow = memo(function DirectoryRow(')
+    expect(page).toContain('const DirectoryRowItem = memo(function DirectoryRowItem(')
     expect(page).toContain('const onMarkChange = useCallback(')
     expect(page).toContain('const startBreakdown = useCallback(')
   })
@@ -120,11 +120,12 @@ describe('the row and its detail', () => {
     expect(countsPage).not.toContain('detail=')
   })
 
-  test('the detail shows the split with its counts and shares, a stale note, Try again, Recount and a two-step Remove', () => {
-    for (const text of ['Logins by type', 'Working out the split…', 'Try again', 'Recount', 'Remove', 'Click again to remove', 'No rows, so nothing to split', 'Not counted yet']) {
+  test('the detail shows the split with its counts and shares, a stale note, Try again, Recount and a Remove that asks through the dialog of the page', () => {
+    for (const text of ['Logins by type', 'Working out the split…', 'Try again', 'Recount', 'Remove from the directory', 'No rows, so nothing to split', 'Not counted yet']) {
       expect(detail).toContain(text)
     }
     expect(detail).toContain('breakdownNote(site)')
+    expect(detail).not.toContain('Click again to remove')
     // "Just now" inside a sentence reads "just now"
     expect(detail).toContain('const ago = ')
     expect(detail).not.toContain('Counted ${formatRelativeTime')
@@ -135,6 +136,7 @@ describe('the row and its detail', () => {
 describe('the note of a mark in an opened row', () => {
   test('the shared row body shows it (the whole note, first), so the Directory\'s own detail does not repeat it', () => {
     expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />')
+    expect(readFileSync(join(root, 'components/site-directory-row.tsx'), 'utf8')).toContain('<SiteRowBody result={result} mark={mark} extra={detail} />')
     expect(detail).not.toContain('mark?.note')
     expect(detail).not.toContain('Note: ')
   })

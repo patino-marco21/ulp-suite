@@ -3,169 +3,315 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { SiteCategoryBulk } from '@/components/site-category-bulk'
-import { CATEGORY_STYLE, SiteCategoryCell } from '@/components/site-category-cell'
-import { SiteCategoryFilter } from '@/components/site-category-filter'
-import { SiteRow } from '@/components/site-count-row'
+import { CategoryMenu, CategoryPicker, CategoryPillButton } from '@/components/category-picker'
+import { CategoryRail } from '@/components/category-rail'
+import { DirectorySelectionBar } from '@/components/directory-selection-bar'
+import { DirectoryToolbar } from '@/components/directory-toolbar'
+import { DIRECTORY_GRID, SiteDirectoryRow } from '@/components/site-directory-row'
 import { emptyCategoryCounts, SITE_CATEGORIES, type CategoryCounts } from '@/lib/site-categories-input'
+import type { DirectorySite } from '@/lib/site-directory-input'
 
 // As the rest of the Directory's UI: the markup of each component is rendered, and the page's wiring is pinned with source checks (the page is a large client
 // component with no component-test harness here). The behaviour is checked on the running app.
-const page = readFileSync(join(__dirname, '..', 'app/directory/page.tsx'), 'utf8')
+const root = join(__dirname, '..')
+const read = (path: string) => readFileSync(join(root, path), 'utf8')
+const page = read('app/directory/page.tsx')
 
 const counts = (over: Partial<CategoryCounts> = {}): CategoryCounts => ({ ...emptyCategoryCounts(), ...over })
+const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
+  host: 'corp.example', first_added_at: '2026-12-01 10:00:00', last_counted_at: '2026-12-01 10:00:00', times_counted: 1, count: 1234, host_count: 1000,
+  subdomain_count: 234, subdomains: 3, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, mark: null, category: 'wallets', ...over,
+})
 
-describe('SiteCategoryCell — the pill that is also the menu', () => {
-  const cell = (category: Parameters<typeof SiteCategoryCell>[0]['category']) =>
-    renderToStaticMarkup(createElement(SiteCategoryCell, { host: 'corp.example', category, onChange: vi.fn() }))
+describe('CategoryMenu — the menu that moves a site', () => {
+  const menu = (value: Parameters<typeof CategoryMenu>[0]['value']) => renderToStaticMarkup(createElement(CategoryMenu, { value, onPick: vi.fn(), title: 'Move x to' }))
 
-  test('is a select named after the site, with "Not sorted yet" first and every category under its group', () => {
-    const out = cell('notes')
-    expect(out).toContain('<select')
-    expect(out).toContain('aria-label="Category of corp.example"')
-    expect(out.indexOf('Not sorted yet')).toBeLessThan(out.indexOf('<optgroup'))
-    expect(out).toContain('<optgroup label="Crypto">')
-    expect(out).toContain('<optgroup label="Not crypto">')
-    for (const c of SITE_CATEGORIES) expect(out).toContain(`value="${c.id}"`)
+  test('has every category under its group, and "Not sorted yet" last, which takes the category off', () => {
+    const out = menu('notes')
+    expect(out).toContain('Move x to')
+    expect(out).toContain('aria-label="Crypto"')
+    expect(out).toContain('aria-label="Not crypto"')
+    for (const c of SITE_CATEGORIES) expect(out).toContain(c.label.replace('&', '&amp;'))
+    expect(out.indexOf('Not sorted yet (take the category off)')).toBeGreaterThan(out.indexOf('Other (not crypto)'))
   })
 
-  test('shows the chosen category as selected, and no category as "Not sorted yet"', () => {
-    expect(cell('wallets')).toMatch(/<option value="wallets" selected=""/)
-    expect(cell(null)).toMatch(/<option value="" selected=""/)
-  })
-
-  test('is tinted by group, with a dashed faint pill for no category, and the word is always there', () => {
-    expect(cell('wallets')).toContain(CATEGORY_STYLE.crypto)
-    expect(cell('notes')).toContain(CATEGORY_STYLE.not_crypto)
-    expect(cell(null)).toContain(CATEGORY_STYLE.none)
-    expect(CATEGORY_STYLE.none).toContain('border-dashed')
-  })
-
-  test('a click on it does not open the row it is in', () => {
-    const source = readFileSync(join(__dirname, '..', 'components/site-category-cell.tsx'), 'utf8')
-    expect(source).toContain('event.stopPropagation()')
+  test('ticks the category the site is in, and "Not sorted yet" for a site with none; a selection of many ticks nothing', () => {
+    expect((menu('wallets').match(/aria-checked="true"/g) ?? []).length).toBe(1)
+    expect(menu('wallets')).toMatch(/aria-checked="true"[^>]*><span[^>]*><\/span><span[^>]*>Wallets &amp; custody/)
+    expect(menu(null)).toMatch(/aria-checked="true"[^>]*><span[^>]*><\/span><span[^>]*>Not sorted yet/)
+    expect(menu(undefined)).not.toContain('aria-checked="true"')
   })
 })
 
-describe('SiteRow — the category slot', () => {
-  const result = { host: 'corp.example', found: true, count: 3, host_count: 3, subdomain_count: 0, subdomains: 0, top_subdomains: [] }
-  const row = (detail?: Parameters<typeof SiteRow>[0]['detail']) =>
-    renderToStaticMarkup(createElement(SiteRow, { row: { site: 'corp.example', result }, mark: null, availability: 'ready', onMarkChange: () => {}, detail }))
+describe('CategoryPillButton — what the row shows for the category', () => {
+  const pill = (category: Parameters<typeof CategoryPillButton>[0]['category']) => renderToStaticMarkup(createElement(CategoryPillButton, { host: 'corp.example', category }))
 
-  test('shows what the directory puts there, under the name, and the Site Counts page (which puts nothing) is unchanged', () => {
-    const out = row({ body: null, category: createElement('span', null, 'CATEGORY-HERE') })
-    expect(out).toContain('CATEGORY-HERE')
-    expect(out.indexOf('corp.example')).toBeLessThan(out.indexOf('CATEGORY-HERE'))
-    expect(row()).not.toContain('CATEGORY-HERE')
+  test('is a button with the whole name and a chevron, named for the site and for what it does', () => {
+    const out = pill('defi')
+    expect(out).toContain('<button')
+    expect(out).toContain('Chains, coins &amp; DeFi')
+    expect(out).toContain('aria-label="Category of corp.example: Chains, coins &amp; DeFi. Change it"')
+    expect(out).toContain('title="Move to another category"')
+  })
+
+  test('opens the menu: what a popover trigger hands its child lands on the button (it did not once, and the menu never opened)', () => {
+    const out = renderToStaticMarkup(createElement(CategoryPicker, {
+      value: 'defi', onPick: vi.fn(), title: 'Move corp.example to', children: createElement(CategoryPillButton, { host: 'corp.example', category: 'defi' }),
+    }))
+    expect(out).toMatch(/<button[^>]*aria-haspopup="dialog"/)
+    expect(out).toMatch(/<button[^>]*data-state="closed"/)
+    expect(out).toContain('aria-label="Category of corp.example: Chains, coins &amp; DeFi. Change it"')
+  })
+
+  test('invites a category for a site with none, in a dashed button', () => {
+    const out = pill(null)
+    expect(out).toContain('Add a category')
+    expect(out).toContain('border-dashed')
   })
 })
 
-describe('SiteCategoryFilter — the chips', () => {
-  const filter = (props: Partial<Parameters<typeof SiteCategoryFilter>[0]> = {}) =>
-    renderToStaticMarkup(createElement(SiteCategoryFilter, {
-      rows: 'with', rowsCounts: { with: 2100, none: 3660, all: 5760 }, category: 'all',
-      counts: counts({ all: 2100, none: 113, 'group:crypto': 1900, 'group:not_crypto': 87, wallets: 217, notes: 133, exchanges: 271 }),
-      disabled: false, onRows: vi.fn(), onCategory: vi.fn(), ...props,
+describe('CategoryRail — the categories down the left', () => {
+  const rail = (props: Partial<Parameters<typeof CategoryRail>[0]> = {}) =>
+    renderToStaticMarkup(createElement(CategoryRail, {
+      category: 'all', counts: counts({ all: 2100, none: 113, 'group:crypto': 1770, 'group:not_crypto': 330, wallets: 217, notes: 133 }), disabled: false, onChange: vi.fn(), ...props,
     }))
 
-  test('has the rows chips first, each with its number, and the one chosen is pressed', () => {
-    const out = filter()
-    expect(out).toContain('With rows')
-    expect(out).toContain('No rows')
-    expect(out).toContain('2,100')
-    expect(out).toContain('3,660')
-    expect(out).toMatch(/aria-pressed="true"[^>]*>With rows/)
+  test('lists All sites, Not sorted yet, the two groups and every category, each with its number', () => {
+    const out = rail()
+    for (const label of ['All sites', 'Not sorted yet', 'Crypto', 'Not crypto']) expect(out).toContain(label)
+    for (const c of SITE_CATEGORIES) expect(out).toContain(c.label.replace('&', '&amp;'))
+    for (const n of ['2,100', '113', '1,770', '330', '217', '133']) expect(out).toContain(n)
   })
 
-  test('has All categories, Crypto, Not crypto and Not sorted yet, each with its number', () => {
-    const out = filter()
-    for (const label of ['All categories', 'Crypto', 'Not crypto', 'Not sorted yet']) expect(out).toContain(label)
-    expect(out).toContain('113')
-    expect(out).toContain('1,900')
+  test('marks the one chosen with aria-current and nothing else', () => {
+    const out = rail({ category: 'wallets' })
+    expect((out.match(/aria-current="true"/g) ?? []).length).toBe(1)
+    expect(out).toMatch(/aria-current="true"[^>]*>[\s\S]*?Wallets &amp; custody/)
+    expect((rail({ category: 'group:crypto' }).match(/aria-current="true"/g) ?? []).length).toBe(1)
   })
 
-  test('with no group chosen lists every category that has a site, and leaves out the ones with none', () => {
-    const out = filter()
-    expect(out).toContain('Wallets &amp; custody')
-    expect(out).toContain('Note-taking')
-    expect(out).not.toContain('Gambling')
+  test('shows a category with no site in a fainter number, still there so the list does not move', () => {
+    const out = rail()
+    expect(out).toContain('text-muted-foreground/50')
+    expect(out).toContain('Gambling &amp; betting')
   })
 
-  test('with a group chosen lists only its categories', () => {
-    const out = filter({ category: 'group:crypto' })
-    expect(out).toContain('Wallets &amp; custody')
-    expect(out).not.toContain('Note-taking')
-  })
-
-  test('keeps the chosen category in the list even when it has no site now, so it can be seen and left', () => {
-    expect(filter({ category: 'gambling' })).toContain('Gambling')
-  })
-
-  test('is off until the counts have come, since a chip cannot say what it shows', () => {
-    const out = filter({ disabled: true })
-    expect((out.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(7)
+  test('is off until the counts have come', () => {
+    expect((rail({ disabled: true }).match(/disabled=""/g) ?? []).length).toBe(2 + SITE_CATEGORIES.length + 2)
   })
 })
 
-describe('SiteCategoryBulk — sorting the whole list', () => {
-  const bulk = (count: number, busy = false) => renderToStaticMarkup(createElement(SiteCategoryBulk, { count, busy, onApply: vi.fn() }))
+describe('SiteDirectoryRow — one site', () => {
+  const row = (props: Partial<Parameters<typeof SiteDirectoryRow>[0]> = {}) =>
+    renderToStaticMarkup(createElement(SiteDirectoryRow, {
+      site: site(), mark: null, selected: false, onSelect: vi.fn(), onMarkChange: vi.fn(), onCategoryChange: vi.fn(), onRemove: vi.fn(), onOpen: vi.fn(),
+      detail: null, ...props,
+    }))
 
-  test('offers a menu of the categories and a way to take the category off, naming how many sites it would sort', () => {
-    const out = bulk(40)
-    expect(out).toContain('Sort these 40 sites')
-    expect(out).toContain('Put them in…')
-    expect(out).toContain('Take the category off')
-    for (const c of SITE_CATEGORIES) expect(out).toContain(`value="${c.id}"`)
+  test('has a checkbox, the category button, a Remove button and the button that opens the row, each named for the site', () => {
+    const out = row()
+    expect(out).toContain('aria-label="Select corp.example"')
+    expect(out).toContain('aria-label="Category of corp.example: Wallets &amp; custody. Change it"')
+    expect(out).toContain('aria-label="Remove corp.example from the directory"')
+    expect(out).toContain('aria-label="Show the details of corp.example"')
+    expect(out).toContain('aria-expanded="false"')
   })
 
-  test('says "site" for one, and shows nothing for none', () => {
-    expect(bulk(1)).toContain('Sort these 1 site:')
-    expect(bulk(0)).toBe('')
+  test('uses the same grid as the header, so the columns line up', () => {
+    expect(row()).toContain(DIRECTORY_GRID.split(' ').find(c => c.startsWith('grid-cols-'))!)
+    expect(page).toContain('${DIRECTORY_GRID} sticky')
   })
 
-  test('is off while a sort is running', () => {
-    expect(bulk(5, true)).toContain('disabled=""')
+  test('shows the rows, a dash for a count that was not taken, and a muted site that has none', () => {
+    expect(row()).toContain('1,234')
+    expect(row({ site: site({ count: null, host_count: null }) })).toContain('—')
+    expect(row({ site: site({ count: 0 }) })).toContain('text-muted-foreground">0<')
   })
 
-  test('does not apply a choice at once: it asks first with the number and the category, and Yes / Cancel', () => {
-    const source = readFileSync(join(__dirname, '..', 'components/site-category-bulk.tsx'), 'utf8')
-    expect(source).toContain('bulkSentence(count, pending)')
-    expect(source).toContain('onApply(pending)')
-    expect(source.indexOf('setPending(value)')).toBeLessThan(source.indexOf('onApply(pending)'))
-    expect(source).toContain('>Cancel<')
+  test('says a site is selected by its checkbox and its background', () => {
+    expect(row({ selected: true })).toMatch(/<input[^>]*checked=""/)
+    expect(row({ selected: true })).toContain('bg-primary/5')
+    expect(row()).not.toMatch(/<input[^>]*checked=""/)
+  })
+
+  test('puts a mark\'s note under the name and the mark\'s edge on the left', () => {
+    const out = row({ mark: { status: 'todo', note: 'check the sign-up page', updated_by: 'a@example.test', updated_at: '2026-12-01 10:00:00' } })
+    expect(out).toContain('check the sign-up page')
+    expect(out).toContain('bg-blue-500/70')
+  })
+
+  test('a click on the checkbox, the category, the mark or Remove does not open the row', () => {
+    const source = read('components/site-directory-row.tsx')
+    expect((source.match(/event\.stopPropagation\(\)/g) ?? []).length).toBeGreaterThanOrEqual(5)
+  })
+
+  test('a Shift-click on the checkbox asks for a range', () => {
+    expect(read('components/site-directory-row.tsx')).toContain('onSelect(site.host, event.shiftKey)')
+  })
+})
+
+describe('DirectorySelectionBar', () => {
+  const bar = (props: Partial<Parameters<typeof DirectorySelectionBar>[0]> = {}) =>
+    renderToStaticMarkup(createElement(DirectorySelectionBar, {
+      count: 3, matching: false, total: 180, loaded: 3, canSelectAllMatching: false, busy: false, tags: [], onClearTags: vi.fn(),
+      onSelectAllMatching: vi.fn(), onClear: vi.fn(), onMove: vi.fn(), onRemove: vi.fn(), ...props,
+    }))
+
+  test('is there with nothing selected, saying how many sites the list holds and what the tick boxes are for', () => {
+    const out = bar({ count: 0 })
+    expect(out).toContain('180 sites')
+    expect(out).toContain('Tick sites to move them to another category or remove them')
+    expect(out).not.toContain('Move to category')
+  })
+
+  test('names what the list is narrowed by, one tag for each with a way off, and Clear filters; none when it is not narrowed', () => {
+    expect(bar({ count: 0 })).not.toContain('Clear filters')
+    const out = bar({ count: 0, tags: [{ label: 'Wallets & custody', onRemove: vi.fn() }, { label: 'Mark: To look at', onRemove: vi.fn() }] })
+    expect(out).toContain('Wallets &amp; custody')
+    expect(out).toContain('Mark: To look at')
+    expect(out).toContain('Clear filters')
+    expect((out.match(/aria-label="Remove the filter /g) ?? []).length).toBe(2)
+  })
+
+  test('shows the tags only while nothing is selected', () => {
+    expect(bar({ count: 3, tags: [{ label: 'Wallets & custody', onRemove: vi.fn() }] })).not.toContain('Remove the filter')
+  })
+
+  test('is the same height with and without a selection, so ticking a site never moves the rows under the pointer', () => {
+    const height = (out: string) => out.match(/class="[^"]*\bh-14\b/)?.[0]
+    expect(height(bar({ count: 0 }))).toBeTruthy()
+    expect(height(bar({ count: 3 }))).toBeTruthy()
+  })
+
+  test('says how many are selected and offers Move to category, Remove and Clear selection', () => {
+    const out = bar()
+    expect(out).toContain('3 selected')
+    expect(out).toContain('Move to category')
+    expect(out).toContain('Remove')
+    expect(out).toContain('Clear selection')
+  })
+
+  test('sticks under the app\'s bar so it is in reach however far down the selection was made', () => {
+    expect(bar()).toContain('sticky top-[65px]')
+  })
+
+  test('offers to select every site of the list when all the loaded ones are, and says so when it has', () => {
+    const offer = bar({ count: 50, loaded: 50, canSelectAllMatching: true })
+    expect(offer).toContain('Select all 180 that match')
+    expect(bar()).not.toContain('Select all')
+    const all = bar({ count: 180, matching: true })
+    expect(all).toContain('All 180 that match')
+    expect(all).not.toContain('Select all')
+  })
+
+  test('is off while a change is running', () => {
+    expect((bar({ busy: true }).match(/disabled=""/g) ?? []).length).toBe(3)
+  })
+})
+
+describe('DirectoryToolbar', () => {
+  const toolbar = (props: Partial<Parameters<typeof DirectoryToolbar>[0]> = {}) =>
+    renderToStaticMarkup(createElement(DirectoryToolbar, {
+      search: '', onSearch: vi.fn(), rows: 'with', rowsCounts: { with: 2100, none: 3660, all: 5760 }, onRows: vi.fn(), mark: 'all',
+      markCounts: { all: 2100, done: 4, skip: 4, todo: 4, none: 2088 }, onMark: vi.fn(), sort: null, onSort: vi.fn(), disabled: false, ...props,
+    }))
+
+  test('has the search, the rows choice with its numbers (the one chosen is pressed) and the mark filter', () => {
+    const out = toolbar()
+    expect(out).toContain('aria-label="Search the directory"')
+    for (const label of ['With rows', 'No rows', 'All']) expect(out).toContain(label)
+    for (const n of ['2,100', '3,660', '5,760']) expect(out).toContain(n)
+    expect(out).toMatch(/aria-pressed="true"[^>]*>With rows/)
+    expect(out).toContain('aria-label="Filter by mark"')
+  })
+
+  test('has a Sort menu, so every sort is one click away at any width, with the current one shown', () => {
+    const out = toolbar()
+    expect(out).toContain('aria-label="Sort the list"')
+    // the select shows its value only once it is mounted in a browser: what it lists and holds is read from the same table as the tests of the choices
+    const source = read('components/directory-toolbar.tsx')
+    expect(source).toContain('value={sortChoiceValue(sort)}')
+    expect(source).toContain('SORT_CHOICES.map(choice =>')
+    expect(source).toContain('onSort(sortOfChoice(value))')
+  })
+
+  test('is one line whatever the list is narrowed by: the tags are in the bar under it, so the page never moves when a filter is chosen', () => {
+    expect(toolbar({ mark: 'todo' })).not.toContain('Narrowed to')
+    expect(read('components/directory-toolbar.tsx')).not.toContain('FilterTag')
   })
 })
 
 describe('the Site Directory page — how it uses them', () => {
-  test('starts with the sites that have rows, and asks the server for the rows filter and the category filter on every load and every reread of the chips', () => {
+  test('starts with the sites that have rows, and asks the server for the rows and the category filter on every load and every reread of the chips', () => {
     expect(page).toContain('useState<RowsFilter>("with")')
     expect(page).toContain('directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter })')
     expect(page).toContain('rows: rowsFilter, category: categoryFilter, limit: 1')
-    expect(page).toContain('[sort, applied, markFilter, rowsFilter, categoryFilter, marksStore]')
   })
 
-  test('reads the category chips and the rows chips from the first page', () => {
+  test('reads the category counts and the rows counts from the first page', () => {
     expect(page).toContain('setCategoryChips(json.categories ?? null)')
     expect(page).toContain('setRowsChips(json.rows_counts ?? null)')
   })
 
-  test('changes a category with PUT, shows it at once, puts the old one back and says so when the save fails, and rereads the chips when it works', () => {
-    expect(page).toContain('"/api/lookup/categories"')
-    expect(page).toContain('method: "PUT"')
+  test('moves one site with PUT, shows it at once, puts the old category back and says so when the save fails', () => {
+    expect(page).toContain('"/api/lookup/categories", sendJson("PUT", { host, category })')
     expect(page).toContain('show(before)')
     expect(page).toContain('"The category was not saved"')
-    expect(page).toMatch(/onCategoryChange = useCallback[\s\S]*refreshChipsRef\.current\(\)/)
   })
 
-  test('sorts the whole list with POST and the number it was shown, and loads the list again when it is done', () => {
-    expect(page).toContain('expect: total')
-    expect(page).toContain('query: { q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter }')
-    expect(page).toMatch(/applyBulk = useCallback[\s\S]*await load\(\)/)
+  test('moves a selection with POST: the hosts ticked, or the list and the number the person was shown when every site that matches is selected', () => {
+    expect(page).toContain('allMatching ? { category, query: listQuery, expect: total } : { category, hosts }')
+    expect(page).toContain('sendJson("POST", body)')
   })
 
-  test('offers the bulk sort only when the list is narrowed by a search, a mark or a category', () => {
-    expect(page).toContain('const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all"')
-    expect(page).toContain('canSortList = filtered && total !== null && total > 0')
-    expect(page).toContain('{canSortList && <SiteCategoryBulk')
+  test('removes with DELETE only after the dialog, the same way: the sites named, or the list and the number shown', () => {
+    expect(page).toContain('pending.matching ? { query: listQuery, expect: total } : { hosts: pending.hosts }')
+    expect(page).toContain('sendJson("DELETE", body)')
+    expect(page).toContain('const requestRemove = useCallback((host: string) => setPendingRemove({ hosts: [host], matching: false }), [])')
+    expect(page).toContain('<DirectoryRemoveDialog')
+    // the next page starts where the removed rows used to be
+    expect(page).toContain('Math.max(0, offset - goneLoaded)')
+  })
+
+  test('the selection is cleared when the list is replaced, and a Shift-click ticks a range', () => {
+    expect(page).toMatch(/const load = useCallback\(async \(\) => \{[\s\S]*?clearSelection\(\)/)
+    expect(page).toContain('Math.min(last, index)')
+  })
+
+  test('does not make the list a scroll box of its own: the document scrolls, and a box that overflows would stop the sticky parts from sticking', () => {
+    expect(page).not.toContain('overflow-auto p-4')
+    expect(page).toContain('const APP_BAR = "top-[65px]"')
+    expect(page).toContain('sticky ${APP_BAR}')
+    expect(page).toContain('sticky ${UNDER_LIST_BAR}')
+  })
+
+  test('names what narrows the list in the bar above it: the category, the mark and the search, each of which comes off', () => {
+    expect(page).toContain('const filterTags: FilterTagInfo[] = [')
+    expect(page).toContain('tags={filterTags}')
+    expect(page).toContain('onClearTags={clearFilters}')
+  })
+
+  test('the row has only the columns that fit a laptop window; the number columns are in the Sort menu and the opened row', () => {
+    const source = read('components/site-directory-row.tsx')
+    expect(source).not.toContain('2xl:')
+    expect(source).not.toContain('EXTRA_COL')
+    expect(page).toContain('sort={sort}')
+    expect(page).toContain('onSort={setSort}')
+  })
+
+  test('has no phone layout: it is for a laptop or a bigger screen', () => {
+    expect(page).not.toMatch(/\bsm:|\bmd:/)
+  })
+})
+
+describe('the Remove dialog', () => {
+  const dialog = read('components/directory-remove-dialog.tsx')
+  test('names the site or the number, says what is lost and what is kept, and cannot be closed while it works', () => {
+    expect(dialog).toContain('Remove ${host} from the directory?')
+    expect(dialog).toContain('from the directory?')
+    expect(dialog).toContain('counts are forgotten')
+    expect(dialog).toContain('category and mark are kept')
+    expect(dialog).toContain('if (!next && !busy) onCancel()')
+    expect(dialog).toContain('variant="destructive"')
   })
 })

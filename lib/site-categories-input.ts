@@ -77,6 +77,15 @@ export function filterCategories(filter: CategoryFilter): SiteCategory[] | null 
   return [filter]
 }
 
+/** What a filter is called where it is named (the tag of an active filter): null for "all", which is no filter. */
+export function categoryFilterLabel(filter: CategoryFilter): string | null {
+  if (filter === 'all') return null
+  if (filter === 'none') return NO_CATEGORY_LABEL
+  if (filter === 'group:crypto') return 'Crypto'
+  if (filter === 'group:not_crypto') return 'Not crypto'
+  return categoryLabel(filter)
+}
+
 /** The group a filter belongs to (null for "all" and "none"): the page shows the chips of that group. */
 export function filterGroup(filter: CategoryFilter): SiteCategoryGroup | null {
   if (filter === 'group:crypto') return 'crypto'

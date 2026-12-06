@@ -2,34 +2,38 @@
 export const dynamic = "force-dynamic"
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { AlertTriangle, Library, Loader2, Search } from "lucide-react"
+import { AlertTriangle, Library, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/useAuth"
-import { BreakdownBar } from "@/components/breakdown-bar"
+import { CategoryRail } from "@/components/category-rail"
+import { DirectoryRemoveDialog } from "@/components/directory-remove-dialog"
+import { DirectorySelectionBar, type FilterTagInfo } from "@/components/directory-selection-bar"
+import { DirectoryToolbar } from "@/components/directory-toolbar"
 import { ListFooterLine } from "@/components/list-footer-line"
-import { COLS, SiteRow } from "@/components/site-count-row"
-import { SiteCategoryBulk } from "@/components/site-category-bulk"
-import { SiteCategoryCell } from "@/components/site-category-cell"
-import { SiteCategoryFilter } from "@/components/site-category-filter"
+import { DIRECTORY_GRID, SiteDirectoryRow } from "@/components/site-directory-row"
 import { IDLE_UI, SiteDirectoryDetail, type RowUi } from "@/components/site-directory-detail"
-import { SiteMarkFilter } from "@/components/site-mark-filter"
 import { SortHeader } from "@/components/site-sort-header"
 import { LOAD_AHEAD_PX, listFooter, scrollParentOf, shouldAutoLoad } from "@/lib/credential-pages"
 import { nextSiteSort, type SiteSort, type SiteSortKey } from "@/lib/site-counts-input"
 import {
-  directoryParams, directoryResult, needsBreakdown, statusLine, type DirectoryListing, type DirectorySite, type DirectoryStatus,
+  directoryParams, needsBreakdown, statusLine, type DirectoryListing, type DirectorySite, type DirectoryStatus,
 } from "@/lib/site-directory-input"
 import { createSiteMarksStore } from "@/lib/site-marks-client"
-import type { MarkFilter, SiteMark, SiteMarkPatch } from "@/lib/site-marks-input"
+import { MARK_FILTER_LABELS, type MarkFilter, type SiteMark, type SiteMarkPatch } from "@/lib/site-marks-input"
 import {
-  emptyCategoryCounts, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory,
+  categoryFilterLabel, categoryLabel, emptyCategoryCounts, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory,
 } from "@/lib/site-categories-input"
 
 const SESSION_EXPIRED = "Your session has expired. Sign in again, then reload."
 const ZERO_CHIPS: Record<MarkFilter, number> = { all: 0, done: 0, skip: 0, todo: 0, none: 0 }
 const ZERO_ROWS: RowsCounts = { with: 0, none: 0, all: 0 }
+/**
+ * The app's own bar (65 px) stays at the top of every page: what sticks to the top of this page sticks just under it. The bar above the list is 56 px, so the
+ * column headings stick under that.
+ */
+const APP_BAR = "top-[65px]"
+const UNDER_LIST_BAR = "top-[121px]"
 
 type Answer<T> = T & { success?: boolean; error?: string }
 
@@ -40,8 +44,16 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<Answer<T>> {
   return await res.json()
 }
 
+const sendJson = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+})
+
 const marksOf = (sites: DirectorySite[]): Record<string, SiteMark> =>
   Object.fromEntries(sites.filter(s => s.mark !== null).map(s => [s.host, s.mark as SiteMark]))
+
+const sitesWord = (n: number) => `${n.toLocaleString()} site${n === 1 ? "" : "s"}`
 
 /**
  * Back to the top of the list when it is replaced (a sort, a search, a chip, a reload). In this layout the whole document scrolls, so the list's own box is
@@ -56,39 +68,55 @@ function scrollListToTop(box: HTMLElement | null) {
 
 // ── One row ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-interface DirectoryRowProps {
+interface DirectoryRowItemProps {
   site: DirectorySite
   mark: SiteMark | null
+  selected: boolean
   ui: RowUi
+  onSelect: (host: string, range: boolean) => void
   onMarkChange: (host: string, patch: SiteMarkPatch) => void
   onCategoryChange: (host: string, category: SiteCategory | null) => void
+  onRemove: (host: string) => void
   onOpen: (host: string) => void
   onBreakdown: (host: string) => void
   onRecount: (host: string) => void
-  onRemove: (host: string) => void
 }
 
 /** Memoised: the list is endless and can hold thousands of rows, and a poll of the status, a click on another row or a page appended must not render them all. */
-const DirectoryRow = memo(function DirectoryRow({ site, mark, ui, onMarkChange, onCategoryChange, onOpen, onBreakdown, onRecount, onRemove }: DirectoryRowProps) {
-  const row = useMemo(() => ({ site: site.host, result: directoryResult(site) }), [site])
-  const detail = useMemo(() => ({
-    onOpen: () => onOpen(site.host),
-    cell: site.breakdown ? <BreakdownBar breakdown={site.breakdown} /> : null,
-    category: <SiteCategoryCell host={site.host} category={site.category} onChange={onCategoryChange} />,
-    body: (
-      <SiteDirectoryDetail
-        site={site}
-        ui={ui}
-        onBreakdown={() => onBreakdown(site.host)}
-        onRecount={() => onRecount(site.host)}
-        onRemove={() => onRemove(site.host)}
-      />
-    ),
-  }), [site, ui, onOpen, onCategoryChange, onBreakdown, onRecount, onRemove])
-  return <SiteRow row={row} mark={mark} availability="ready" onMarkChange={onMarkChange} detail={detail} />
+const DirectoryRowItem = memo(function DirectoryRowItem({
+  site, mark, selected, ui, onSelect, onMarkChange, onCategoryChange, onRemove, onOpen, onBreakdown, onRecount,
+}: DirectoryRowItemProps) {
+  const detail = useMemo(() => (
+    <SiteDirectoryDetail
+      site={site}
+      ui={ui}
+      onBreakdown={() => onBreakdown(site.host)}
+      onRecount={() => onRecount(site.host)}
+      onRemove={() => onRemove(site.host)}
+    />
+  ), [site, ui, onBreakdown, onRecount, onRemove])
+  return (
+    <SiteDirectoryRow
+      site={site}
+      mark={mark}
+      selected={selected}
+      onSelect={onSelect}
+      onMarkChange={onMarkChange}
+      onCategoryChange={onCategoryChange}
+      onRemove={onRemove}
+      onOpen={onOpen}
+      detail={detail}
+    />
+  )
 })
 
 // ── Main page ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** What a removal is waiting for the person's yes on: these sites, or every site the list holds. */
+interface PendingRemove {
+  hosts: string[]
+  matching: boolean
+}
 
 export default function SiteDirectoryPage() {
   useAuth(true)
@@ -104,18 +132,23 @@ export default function SiteDirectoryPage() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [moreError, setMoreError] = useState<string | null>(null)
-  // The way the list is looked at. A change of any of the three replaces the list and goes back to the top.
+  // The way the list is looked at. A change of any of them replaces the list and goes back to the top.
   const [sort, setSort] = useState<SiteSort | null>(null)
   const [markFilter, setMarkFilter] = useState<MarkFilter>("all")
-  // A site counted at none has nothing in it, so the list starts with the sites that have rows; "No rows" and "All" are one chip away.
+  // A site counted at none has nothing in it, so the list starts with the sites that have rows; "No rows" and "All" are one click away.
   const [rowsFilter, setRowsFilter] = useState<RowsFilter>("with")
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all")
-  const [bulkBusy, setBulkBusy] = useState(false)
   const [search, setSearch] = useState("")
   const [applied, setApplied] = useState("")
   const [status, setStatus] = useState<DirectoryStatus | null>(null)
   const [loadedRefreshedAt, setLoadedRefreshedAt] = useState<string | null>(null)
   const [uiByHost, setUiByHost] = useState<Record<string, RowUi>>({})
+  // The selection: the sites ticked, or every site the list holds (decided on the server, which is asked about the list and not about a list of hosts).
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [allMatching, setAllMatching] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(null)
+  const [removing, setRemoving] = useState(false)
 
   const searchRef = useRef(0) // which list is on screen: an answer for another one is dropped
   const loadAbortRef = useRef<AbortController | null>(null)
@@ -124,6 +157,7 @@ export default function SiteDirectoryPage() {
   const shownQueryRef = useRef("") // the query string of the list on screen, without an offset: the next page continues THIS list
   const rowsRef = useRef<DirectorySite[]>([])
   const uiRef = useRef<Record<string, RowUi>>({})
+  const lastTickedRef = useRef<number | null>(null) // the row last ticked, for a Shift-click range
   const listBoxRef = useRef<HTMLDivElement | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
 
@@ -143,6 +177,18 @@ export default function SiteDirectoryPage() {
     return () => clearTimeout(id)
   }, [search])
 
+  /** The list as the server is told about it when a whole list is the target (move all, remove all). */
+  const listQuery = useMemo(
+    () => ({ q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter }),
+    [applied, rowsFilter, markFilter, categoryFilter],
+  )
+
+  const clearSelection = useCallback(() => {
+    setSelected(new Set())
+    setAllMatching(false)
+    lastTickedRef.current = null
+  }, [])
+
   const load = useCallback(async () => {
     const id = ++searchRef.current
     loadAbortRef.current?.abort()
@@ -154,6 +200,7 @@ export default function SiteDirectoryPage() {
     setLoadingMore(false)
     setMoreError(null)
     setLoadError(null)
+    clearSelection()
     const base = directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter })
     shownQueryRef.current = base.toString()
     try {
@@ -176,7 +223,7 @@ export default function SiteDirectoryPage() {
     } finally {
       if (id === searchRef.current) setLoading(false)
     }
-  }, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore])
+  }, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore, clearSelection])
   useEffect(() => { void load() }, [load])
 
   const loadMore = useCallback(async () => {
@@ -285,15 +332,13 @@ export default function SiteDirectoryPage() {
   // old category back.
   const onCategoryChange = useCallback(async (host: string, category: SiteCategory | null) => {
     const before = rowsRef.current.find(s => s.host === host)?.category ?? null
+    if (before === category) return
     const show = (value: SiteCategory | null) => setRows(prev => prev.map(s => (s.host === host ? { ...s, category: value } : s)))
     show(category)
     try {
-      const json = await getJson<unknown>("/api/lookup/categories", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ host, category }),
-      })
+      const json = await getJson<unknown>("/api/lookup/categories", sendJson("PUT", { host, category }))
       if (!json.success) throw new Error(json.error || "The category was not saved")
+      toast({ title: category === null ? "Category taken off" : "Moved", description: category === null ? `${host} is not sorted yet.` : `${host} is in “${categoryLabel(category)}”.` })
       void refreshChipsRef.current()
     } catch (err) {
       show(before)
@@ -301,35 +346,114 @@ export default function SiteDirectoryPage() {
     }
   }, [toast])
 
-  // Sorts every site the list holds as it is narrowed. The server is told how many the person was shown and changes nothing if the list is not that.
-  const applyBulk = useCallback(async (category: SiteCategory | null) => {
-    if (total === null || bulkBusy) return
+  // ── The selection ──
+  const allLoadedSelected = rows.length > 0 && rows.every(s => selected.has(s.host))
+  const selectionCount = allMatching ? (total ?? 0) : selected.size
+
+  const onSelect = useCallback((host: string, range: boolean) => {
+    setAllMatching(false)
+    const index = rowsRef.current.findIndex(s => s.host === host)
+    setSelected(prev => {
+      const next = new Set(prev)
+      const turnOn = !prev.has(host)
+      const last = lastTickedRef.current
+      if (range && last !== null && index >= 0) {
+        for (let i = Math.min(last, index); i <= Math.max(last, index); i++) {
+          const h = rowsRef.current[i]?.host
+          if (h === undefined) continue
+          if (turnOn) next.add(h)
+          else next.delete(h)
+        }
+      } else if (turnOn) {
+        next.add(host)
+      } else {
+        next.delete(host)
+      }
+      return next
+    })
+    lastTickedRef.current = index >= 0 ? index : null
+  }, [])
+
+  const toggleAllLoaded = () => {
+    setAllMatching(false)
+    lastTickedRef.current = null
+    setSelected(allLoadedSelected ? new Set() : new Set(rows.map(s => s.host)))
+  }
+
+  // Moves the selection to a category. The server is told how many sites the person was shown when it is the whole list, and changes nothing if the list is
+  // not that number any more.
+  const moveSelection = useCallback(async (category: SiteCategory | null) => {
+    if (selectionCount === 0 || bulkBusy) return
     setBulkBusy(true)
+    const hosts = Array.from(selected)
     try {
-      const json = await getJson<{ changed?: number }>("/api/lookup/categories", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category, query: { q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter }, expect: total }),
+      const body = allMatching ? { category, query: listQuery, expect: total } : { category, hosts }
+      const json = await getJson<{ changed?: number }>("/api/lookup/categories", sendJson("POST", body))
+      if (!json.success) throw new Error(json.error || "The sites were not moved")
+      const changed = json.changed ?? 0
+      toast({
+        title: category === null ? "Category taken off" : "Sites moved",
+        description: category === null ? `${sitesWord(changed)} not sorted yet.` : `${sitesWord(changed)} moved to “${categoryLabel(category)}”.`,
       })
-      if (!json.success) throw new Error(json.error || "The sites were not sorted")
-      toast({ title: category === null ? "Category taken off" : "Sites sorted", description: `${(json.changed ?? 0).toLocaleString()} site${json.changed === 1 ? "" : "s"} changed.` })
-      await load()
+      if (allMatching) {
+        await load()
+      } else {
+        const moved = new Set(hosts)
+        setRows(prev => prev.map(s => (moved.has(s.host) ? { ...s, category } : s)))
+        clearSelection()
+        void refreshChipsRef.current()
+      }
     } catch (err) {
-      toast({ title: "The sites were not sorted", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+      toast({ title: "The sites were not moved", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
     } finally {
       setBulkBusy(false)
     }
-  }, [total, bulkBusy, applied, rowsFilter, markFilter, categoryFilter, load, toast])
+  }, [selectionCount, bulkBusy, selected, allMatching, listQuery, total, load, clearSelection, toast])
+
+  // Removing always asks first: the dialog names the site, or the number of sites.
+  const requestRemove = useCallback((host: string) => setPendingRemove({ hosts: [host], matching: false }), [])
+  const requestRemoveSelection = () => setPendingRemove({ hosts: Array.from(selected), matching: allMatching })
+
+  const confirmRemove = useCallback(async () => {
+    const pending = pendingRemove
+    if (!pending || removing) return
+    setRemoving(true)
+    try {
+      const body = pending.matching ? { query: listQuery, expect: total } : { hosts: pending.hosts }
+      const json = await getJson<{ removed?: number }>("/api/lookup/directory", sendJson("DELETE", body))
+      if (!json.success) throw new Error(json.error || "The sites were not removed")
+      const removed = json.removed ?? 0
+      toast({ title: removed === 1 ? "Site removed" : "Sites removed", description: `${sitesWord(removed)} taken out of the directory.` })
+      setPendingRemove(null)
+      if (pending.matching) {
+        await load()
+      } else {
+        const gone = new Set(pending.hosts)
+        const goneLoaded = rowsRef.current.filter(s => gone.has(s.host)).length
+        setRows(prev => prev.filter(s => !gone.has(s.host)))
+        // the next page starts where the rows that are gone used to be
+        setNextOffset(offset => (offset === null ? null : Math.max(0, offset - goneLoaded)))
+        setTotal(t => (t === null ? t : Math.max(0, t - removed)))
+        setSelected(prev => {
+          const next = new Set(prev)
+          gone.forEach(host => next.delete(host))
+          return next
+        })
+        void refreshChipsRef.current()
+      }
+    } catch (err) {
+      setPendingRemove(null)
+      toast({ title: "The sites were not removed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    } finally {
+      setRemoving(false)
+    }
+  }, [pendingRemove, removing, listQuery, total, load, toast])
 
   const startBreakdown = useCallback(async (host: string) => {
     if (uiRef.current[host]?.breakdown === "working") return
     patchUi(host, { breakdown: "working", error: null })
     try {
-      const json = await getJson<{ site?: DirectorySite }>("/api/lookup/directory/breakdown", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ host }),
-      })
+      const json = await getJson<{ site?: DirectorySite }>("/api/lookup/directory/breakdown", sendJson("POST", { host }))
       if (!json.success || !json.site) throw new Error(json.error || "The split could not be worked out")
       replaceSite(json.site)
       patchUi(host, { breakdown: "idle", error: null })
@@ -347,11 +471,7 @@ export default function SiteDirectoryPage() {
   const recount = useCallback(async (host: string) => {
     patchUi(host, { recounting: true })
     try {
-      const counted = await getJson<unknown>("/api/lookup/counts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domains: [host] }),
-      })
+      const counted = await getJson<unknown>("/api/lookup/counts", sendJson("POST", { domains: [host] }))
       if (!counted.success) throw new Error(counted.error || "Counting failed")
       const one = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${directoryParams({ sort: null, q: "", mark: "all", host }).toString()}`)
       const site = one.sites?.[0]
@@ -364,140 +484,165 @@ export default function SiteDirectoryPage() {
     }
   }, [patchUi, replaceSite, startBreakdown, toast])
 
-  const removeSiteRow = useCallback(async (host: string) => {
-    try {
-      const json = await getJson<unknown>("/api/lookup/directory", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ host }),
-      })
-      if (!json.success) throw new Error(json.error || "The site was not removed")
-      setRows(prev => prev.filter(s => s.host !== host))
-      setTotal(t => (t === null ? t : Math.max(0, t - 1)))
-      void refreshChipsRef.current()
-    } catch (err) {
-      toast({ title: "The site was not removed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
-    }
-  }, [toast])
-
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
   const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all"
-  // Sorting a whole list needs it narrowed by a search, a mark or a category: the rows filter alone would be every site in the directory.
-  const canSortList = filtered && total !== null && total > 0
+  const clearFilters = () => {
+    setSearch("")
+    setApplied("")
+    setMarkFilter("all")
+    setCategoryFilter("all")
+  }
+  // What the list is narrowed by, named in the bar above it; each comes off with a click.
+  const categoryTag = categoryFilterLabel(categoryFilter)
+  const filterTags: FilterTagInfo[] = [
+    ...(categoryTag !== null ? [{ label: categoryTag, onRemove: () => setCategoryFilter("all") }] : []),
+    ...(markFilter !== "all" ? [{ label: `Mark: ${MARK_FILTER_LABELS[markFilter]}`, onRemove: () => setMarkFilter("all") }] : []),
+    ...(applied !== "" ? [{ label: `“${applied}”`, onRemove: () => { setSearch(""); setApplied("") } }] : []),
+  ]
+  const categoryCounts = categoryChips ?? emptyCategoryCounts()
+  const countsReady = categoryChips !== null && rowsChips !== null && chips !== null
+  const pendingCount = pendingRemove === null ? 0 : pendingRemove.matching ? (total ?? 0) : pendingRemove.hosts.length
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b px-6 py-5">
-        <h1 className="text-xl font-bold flex items-center gap-2">
-          <Library className="h-5 w-5 text-primary" />
-          Site Directory
-        </h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Every site you have counted, most rows first, sorted into categories. Open one to see its count and how its logins split into e-mail, phone, user name and other
-        </p>
-      </div>
-
-      <div className="border-b px-6 py-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-64 max-w-full">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search sites"
-              aria-label="Search the directory"
-              className="h-8 pl-7 text-xs"
-              spellCheck={false}
-            />
-          </div>
-          <SiteMarkFilter value={markFilter} counts={chips ?? ZERO_CHIPS} disabled={chips === null} onChange={setMarkFilter} />
-          {total !== null && (
-            <span className="text-xs tabular-nums text-muted-foreground">{total.toLocaleString()} site{total === 1 ? "" : "s"}{filtered || rowsFilter !== "all" ? " match" : ""}</span>
-          )}
+    <div className="flex min-h-full flex-col">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b px-6 py-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-bold">
+            <Library className="h-5 w-5 text-primary" />
+            Site Directory
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Every site you have counted, sorted into categories. Tick sites to move them to another category or remove them; open one for its count and logins.
+          </p>
         </div>
-        <SiteCategoryFilter
-          rows={rowsFilter}
-          rowsCounts={rowsChips ?? ZERO_ROWS}
-          category={categoryFilter}
-          counts={categoryChips ?? emptyCategoryCounts()}
-          disabled={categoryChips === null}
-          onRows={setRowsFilter}
-          onCategory={setCategoryFilter}
-        />
-        {canSortList && <SiteCategoryBulk count={total!} busy={bulkBusy} onApply={category => void applyBulk(category)} />}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
           {status && <span>{statusLine(status)}</span>}
           {reloadNeeded && (
-            <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => void load()}>Reload the list</Button>
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void load()}>Reload the list</Button>
           )}
         </div>
       </div>
 
-      <div ref={listBoxRef} className="flex-1 overflow-auto p-4">
-        {loadError && (
-          <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/30 p-2 mb-3" role="alert">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
-            <p className="flex-1 text-[11px] text-amber-700 dark:text-amber-400">{loadError}</p>
-            <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => void load()}>Retry</Button>
-          </div>
-        )}
+      <DirectoryToolbar
+        search={search}
+        onSearch={setSearch}
+        rows={rowsFilter}
+        rowsCounts={rowsChips ?? ZERO_ROWS}
+        onRows={setRowsFilter}
+        mark={markFilter}
+        markCounts={chips ?? ZERO_CHIPS}
+        onMark={setMarkFilter}
+        sort={sort}
+        onSort={setSort}
+        disabled={!countsReady}
+      />
 
-        {loading && rows.length === 0 && !loadError && (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground" role="status">
-            <Loader2 className="h-4 w-4 animate-spin" />Loading the directory…
-          </div>
-        )}
+      <div className="flex flex-1 items-start">
+        <aside className={`sticky ${APP_BAR} max-h-[calc(100vh-65px)] w-72 shrink-0 self-start overflow-y-auto border-r p-3`}>
+          <CategoryRail category={categoryFilter} counts={categoryCounts} disabled={categoryChips === null} onChange={setCategoryFilter} />
+        </aside>
 
-        {!loading && !loadError && rows.length === 0 && (
-          <p className="py-16 text-center text-sm text-muted-foreground">
-            {filtered || rowsFilter !== "all" ? "No sites match." : "No sites yet. Count a list on Site Counts and every site lands here."}
-          </p>
-        )}
+        <div ref={listBoxRef} className="min-w-0 flex-1 px-4 pb-8">
+          <DirectorySelectionBar
+            count={selectionCount}
+            matching={allMatching}
+            total={total}
+            loaded={rows.length}
+            canSelectAllMatching={allLoadedSelected && !allMatching && total !== null && total > rows.length}
+            busy={bulkBusy}
+            tags={filterTags}
+            onClearTags={clearFilters}
+            onSelectAllMatching={() => setAllMatching(true)}
+            onClear={clearSelection}
+            onMove={category => void moveSelection(category)}
+            onRemove={requestRemoveSelection}
+          />
 
-        {rows.length > 0 && (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-3 px-4 text-[10px] uppercase tracking-wider text-muted-foreground">
-              <span className="min-w-0 flex-1">Site</span>
-              <SortHeader label="Mark" sortKey="mark" sort={sort} onSort={onSort} className={COLS.mark} />
-              <SortHeader label="Rows" sortKey="count" sort={sort} onSort={onSort} className={COLS.rows} />
-              <SortHeader label="On the site" sortKey="host_count" sort={sort} onSort={onSort} className={COLS.host} />
-              <SortHeader label="On subdomains" sortKey="subdomain_count" sort={sort} onSort={onSort} className={COLS.subs} />
-              <SortHeader label="Subdomains" sortKey="subdomains" sort={sort} onSort={onSort} className={COLS.distinct} />
-              <span className={COLS.split}>Split</span>
-              <span className={COLS.chevron} />
+          {loadError && (
+            <div className="mb-3 mt-3 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2" role="alert">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <p className="flex-1 text-xs text-amber-700 dark:text-amber-400">{loadError}</p>
+              <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void load()}>Retry</Button>
             </div>
+          )}
 
-            <div className="flex flex-col gap-2">
-              {rows.map(site => (
-                <DirectoryRow
-                  key={site.host}
-                  site={site}
-                  mark={marksSnap.marks[site.host] ?? null}
-                  ui={uiByHost[site.host] ?? IDLE_UI}
-                  onMarkChange={onMarkChange}
-                  onCategoryChange={onCategoryChange}
-                  onOpen={onOpen}
-                  onBreakdown={startBreakdown}
-                  onRecount={recount}
-                  onRemove={removeSiteRow}
+          {loading && rows.length === 0 && !loadError && (
+            <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted-foreground" role="status">
+              <Loader2 className="h-4 w-4 animate-spin" />Loading the directory…
+            </div>
+          )}
+
+          {!loading && !loadError && rows.length === 0 && (
+            <div className="py-24 text-center text-sm text-muted-foreground">
+              <p>{filtered || rowsFilter !== "all" ? "No sites match." : "No sites yet. Count a list on Site Counts and every site lands here."}</p>
+              {(filtered || rowsFilter !== "with") && (
+                <Button size="sm" variant="outline" className="mt-3" onClick={() => { clearFilters(); setRowsFilter("with") }}>Clear filters</Button>
+              )}
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <>
+              <div className={`${DIRECTORY_GRID} sticky ${UNDER_LIST_BAR} z-10 border-b bg-background px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground`}>
+                <input
+                  type="checkbox"
+                  checked={allLoadedSelected}
+                  ref={el => { if (el) el.indeterminate = selected.size > 0 && !allLoadedSelected }}
+                  onChange={toggleAllLoaded}
+                  aria-label={allLoadedSelected ? "Clear the selection" : `Select the ${sitesWord(rows.length)} loaded`}
+                  className="h-4 w-4 cursor-pointer accent-[hsl(var(--primary))]"
                 />
-              ))}
-            </div>
+                <span>Site</span>
+                <span>Category</span>
+                <SortHeader label="Mark" sortKey="mark" sort={sort} onSort={onSort} className="justify-self-start text-left" />
+                <SortHeader label="Rows" sortKey="count" sort={sort} onSort={onSort} className="justify-self-end text-right" />
+                <span />
+                <span />
+              </div>
 
-            <div ref={sentinelRef} aria-hidden="true" className="h-px" />
-            <ListFooterLine
-              kind={footerKind}
-              rows={rows.length}
-              error={moreError}
-              onLoadMore={loadMore}
-              onStop={() => moreAbortRef.current?.abort()}
-              noun="sites"
-              endLabel="end of the directory"
-              slowHint=""
-            />
-          </div>
-        )}
+              <div>
+                {rows.map(site => (
+                  <DirectoryRowItem
+                    key={site.host}
+                    site={site}
+                    mark={marksSnap.marks[site.host] ?? null}
+                    selected={allMatching || selected.has(site.host)}
+                    ui={uiByHost[site.host] ?? IDLE_UI}
+                    onSelect={onSelect}
+                    onMarkChange={onMarkChange}
+                    onCategoryChange={onCategoryChange}
+                    onRemove={requestRemove}
+                    onOpen={onOpen}
+                    onBreakdown={startBreakdown}
+                    onRecount={recount}
+                  />
+                ))}
+              </div>
+
+              <div ref={sentinelRef} aria-hidden="true" className="h-px" />
+              <ListFooterLine
+                kind={footerKind}
+                rows={rows.length}
+                error={moreError}
+                onLoadMore={loadMore}
+                onStop={() => moreAbortRef.current?.abort()}
+                noun="sites"
+                endLabel="end of the directory"
+                slowHint=""
+              />
+            </>
+          )}
+        </div>
       </div>
+
+      <DirectoryRemoveDialog
+        open={pendingRemove !== null}
+        host={pendingRemove !== null && !pendingRemove.matching && pendingRemove.hosts.length === 1 ? pendingRemove.hosts[0] : null}
+        count={pendingCount}
+        busy={removing}
+        onConfirm={() => void confirmRemove()}
+        onCancel={() => setPendingRemove(null)}
+      />
     </div>
   )
 }

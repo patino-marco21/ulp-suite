@@ -133,6 +133,32 @@ export function directoryParams(query: {
   return ps
 }
 
+/** Every way the list can be sorted, as the Sort menu lists them: the value is what the menu holds, `null` is the default order (most rows first). */
+export const SORT_CHOICES: ReadonlyArray<{ value: string; label: string; sort: SiteSort | null }> = [
+  { value: 'default', label: 'Most rows', sort: null },
+  { value: 'count:asc', label: 'Fewest rows', sort: { key: 'count', direction: 'asc' } },
+  { value: 'host_count:desc', label: 'Most on the site itself', sort: { key: 'host_count', direction: 'desc' } },
+  { value: 'host_count:asc', label: 'Fewest on the site itself', sort: { key: 'host_count', direction: 'asc' } },
+  { value: 'subdomain_count:desc', label: 'Most on subdomains', sort: { key: 'subdomain_count', direction: 'desc' } },
+  { value: 'subdomain_count:asc', label: 'Fewest on subdomains', sort: { key: 'subdomain_count', direction: 'asc' } },
+  { value: 'subdomains:desc', label: 'Most subdomains', sort: { key: 'subdomains', direction: 'desc' } },
+  { value: 'subdomains:asc', label: 'Fewest subdomains', sort: { key: 'subdomains', direction: 'asc' } },
+  { value: 'mark:desc', label: 'Mark: to look at first', sort: { key: 'mark', direction: 'desc' } },
+  { value: 'mark:asc', label: 'Mark: skipped first', sort: { key: 'mark', direction: 'asc' } },
+]
+
+/** The Sort menu's value for the sort the list has now; a sort that is not one of the choices (a click on "Rows" twice is one: it is the default's opposite) is "default". */
+export function sortChoiceValue(sort: SiteSort | null): string {
+  if (sort === null) return 'default'
+  const value = `${sort.key}:${sort.direction}`
+  return SORT_CHOICES.some(c => c.value === value) ? value : 'default'
+}
+
+/** The sort a Sort menu value stands for (the default order for a value it does not know). */
+export function sortOfChoice(value: string): SiteSort | null {
+  return SORT_CHOICES.find(c => c.value === value)?.sort ?? null
+}
+
 export const BREAKDOWN_PARTS = [
   { key: 'email', label: 'E-mail' },
   { key: 'phone', label: 'Phone' },
