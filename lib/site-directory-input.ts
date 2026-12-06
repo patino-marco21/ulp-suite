@@ -12,6 +12,23 @@ import { isCategoryFilter, isRowsFilter, type CategoryCounts, type CategoryFilte
 /** Sites in one page of the list: the page asks for no more and the server never sends more. */
 export const DIRECTORY_PAGE_SIZE = 200
 
+/** How many paths the list of a site shows. */
+export const PATHS_SHOWN = 10
+
+/** The paths with the most rows of a site, as worked out when its row was opened. Every number is a count of rows. */
+export interface SitePaths {
+  /** The paths with the most rows, most first, each `host/path` (the query string and the scheme left off). */
+  items: Array<{ path: string; count: number }>
+  /** Rows that have a path (the ones the list ranks). */
+  with_path: number
+  /** Rows whose url is the host alone. */
+  no_path: number
+  /** Rows left out of the list because their url carries what is not an address. */
+  left_out: number
+  /** SQLite UTC text, "YYYY-MM-DD HH:MM:SS". */
+  at: string
+}
+
 export interface BreakdownCounts {
   email: number
   phone: number
@@ -39,6 +56,7 @@ export interface DirectorySite {
   /** Why the last count of this site gave no number (too broad), for as long as the table has not changed. */
   count_error: string | null
   breakdown: Breakdown | null
+  paths: SitePaths | null
   mark: SiteMark | null
   /** The category the site was sorted into; null when it has none ("not sorted yet"). */
   category: SiteCategory | null
@@ -208,6 +226,21 @@ export function directoryResult(site: DirectorySite): SiteCount {
 /** Opening a row works the split out when there is none, unless the site is known to have no rows. */
 export function needsBreakdown(site: DirectorySite): boolean {
   return site.breakdown === null && site.count !== 0
+}
+
+/** Opening a row works the paths out when there are none, unless the site is known to have no rows. */
+export function needsPaths(site: DirectorySite): boolean {
+  return site.paths === null && site.count !== 0
+}
+
+/** The rows of the site the paths were read over. */
+export const pathsTotal = (p: SitePaths): number => p.with_path + p.no_path + p.left_out
+
+/** A sentence when the paths were read over another number of rows than the site has now; null when they agree or either is unknown. */
+export function pathsNote(site: DirectorySite): string | null {
+  if (!site.paths || site.count === null) return null
+  const was = pathsTotal(site.paths)
+  return was === site.count ? null : `Read over ${was.toLocaleString('en-US')} rows; the site has ${site.count.toLocaleString('en-US')} now.`
 }
 
 /** A sentence when the split was made over another number of rows than the site has now; null when they agree or either is unknown. */

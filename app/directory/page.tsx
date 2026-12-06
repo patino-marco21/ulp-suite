@@ -17,7 +17,7 @@ import { SortHeader } from "@/components/site-sort-header"
 import { LOAD_AHEAD_PX, listFooter, scrollParentOf, shouldAutoLoad } from "@/lib/credential-pages"
 import { nextSiteSort, type SiteSort, type SiteSortKey } from "@/lib/site-counts-input"
 import {
-  directoryParams, needsBreakdown, statusLine, type DirectoryListing, type DirectorySite, type DirectoryStatus,
+  directoryParams, needsBreakdown, needsPaths, statusLine, type DirectoryListing, type DirectorySite, type DirectoryStatus,
 } from "@/lib/site-directory-input"
 import { createSiteMarksStore } from "@/lib/site-marks-client"
 import { MARK_FILTER_LABELS, type MarkFilter, type SiteMark, type SiteMarkPatch } from "@/lib/site-marks-input"
@@ -79,22 +79,24 @@ interface DirectoryRowItemProps {
   onRemove: (host: string) => void
   onOpen: (host: string) => void
   onBreakdown: (host: string) => void
+  onPaths: (host: string) => void
   onRecount: (host: string) => void
 }
 
 /** Memoised: the list is endless and can hold thousands of rows, and a poll of the status, a click on another row or a page appended must not render them all. */
 const DirectoryRowItem = memo(function DirectoryRowItem({
-  site, mark, selected, ui, onSelect, onMarkChange, onCategoryChange, onRemove, onOpen, onBreakdown, onRecount,
+  site, mark, selected, ui, onSelect, onMarkChange, onCategoryChange, onRemove, onOpen, onBreakdown, onPaths, onRecount,
 }: DirectoryRowItemProps) {
   const detail = useMemo(() => (
     <SiteDirectoryDetail
       site={site}
       ui={ui}
       onBreakdown={() => onBreakdown(site.host)}
+      onPaths={() => onPaths(site.host)}
       onRecount={() => onRecount(site.host)}
       onRemove={() => onRemove(site.host)}
     />
-  ), [site, ui, onBreakdown, onRecount, onRemove])
+  ), [site, ui, onBreakdown, onPaths, onRecount, onRemove])
   return (
     <SiteDirectoryRow
       site={site}
@@ -462,11 +464,27 @@ export default function SiteDirectoryPage() {
     }
   }, [patchUi, replaceSite])
 
-  // Opening a row with no split works it out: the click is the demand.
+  // The paths with the most rows of a site: read when its row is opened (and by Refresh), one read at a time per site.
+  const startPaths = useCallback(async (host: string) => {
+    if (uiRef.current[host]?.paths === "working") return
+    patchUi(host, { paths: "working", pathsError: null })
+    try {
+      const json = await getJson<{ site?: DirectorySite }>("/api/lookup/directory/paths", sendJson("POST", { host }))
+      if (!json.success || !json.site) throw new Error(json.error || "The paths could not be read")
+      replaceSite(json.site)
+      patchUi(host, { paths: "idle", pathsError: null })
+    } catch (err) {
+      patchUi(host, { paths: "failed", pathsError: err instanceof Error ? err.message : "The paths could not be read" })
+    }
+  }, [patchUi, replaceSite])
+
+  // Opening a row works out what it has none of yet (the split, the paths): the click is the demand.
   const onOpen = useCallback((host: string) => {
     const site = rowsRef.current.find(s => s.host === host)
-    if (site && needsBreakdown(site)) void startBreakdown(host)
-  }, [startBreakdown])
+    if (!site) return
+    if (needsBreakdown(site)) void startBreakdown(host)
+    if (needsPaths(site)) void startPaths(host)
+  }, [startBreakdown, startPaths])
 
   const recount = useCallback(async (host: string) => {
     patchUi(host, { recounting: true })
@@ -477,12 +495,13 @@ export default function SiteDirectoryPage() {
       const site = one.sites?.[0]
       if (site) replaceSite(site)
       if (site?.breakdown) await startBreakdown(host)
+      if (site?.paths) await startPaths(host)
     } catch (err) {
       toast({ title: "The recount failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
     } finally {
       patchUi(host, { recounting: false })
     }
-  }, [patchUi, replaceSite, startBreakdown, toast])
+  }, [patchUi, replaceSite, startBreakdown, startPaths, toast])
 
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
   const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all"
@@ -614,6 +633,7 @@ export default function SiteDirectoryPage() {
                     onRemove={requestRemove}
                     onOpen={onOpen}
                     onBreakdown={startBreakdown}
+                    onPaths={startPaths}
                     onRecount={recount}
                   />
                 ))}
