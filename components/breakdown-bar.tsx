@@ -24,12 +24,12 @@ export function BreakdownBar({ breakdown, className = "h-2" }: { breakdown: Brea
 /** The four parts with their counts and shares, as text. */
 export function BreakdownLegend({ breakdown }: { breakdown: BreakdownCounts }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
+    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
       {breakdownShares(breakdown).map(s => (
-        <div key={s.key} className="flex items-center gap-1.5">
+        <div key={s.key} className="flex items-center gap-1.5 whitespace-nowrap">
           <span className={`h-2 w-2 shrink-0 rounded-full ${PART_COLORS[s.key]}`} aria-hidden />
           <dt className="text-muted-foreground">{s.label}</dt>
-          <dd className="ml-auto tabular-nums sm:ml-1">
+          <dd className="ml-1 tabular-nums">
             <span className="font-medium">{s.count.toLocaleString()}</span> <span className="text-muted-foreground">{s.text}</span>
           </dd>
         </div>

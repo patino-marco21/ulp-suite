@@ -14,28 +14,31 @@ export const SITE_CATEGORY_GROUPS: ReadonlyArray<{ id: SiteCategoryGroup; label:
   { id: 'not_crypto', label: 'Not crypto' },
 ]
 
-/** The categories in the order the filter and the menu list them. `crypto_other` is the pile of crypto sites nobody has sorted further. */
+/**
+ * The categories in the order the filter and the menu list them. `crypto_other` is the pile of crypto sites nobody has sorted further. A label is at most 22
+ * characters: the list down the left of the Directory and the button on a row are that wide on the narrowest laptop window (1280 px).
+ */
 export const SITE_CATEGORIES = [
   { id: 'exchanges', label: 'Exchanges & brokers', group: 'crypto' },
   { id: 'defi', label: 'Chains, coins & DeFi', group: 'crypto' },
   { id: 'wallets', label: 'Wallets & custody', group: 'crypto' },
   { id: 'mining', label: 'Mining & pools', group: 'crypto' },
   { id: 'explorers', label: 'Block explorers', group: 'crypto' },
-  { id: 'tools', label: 'Data, tax & trading tools', group: 'crypto' },
-  { id: 'payments', label: 'Crypto payments & on-ramps', group: 'crypto' },
+  { id: 'tools', label: 'Tools, data & tax', group: 'crypto' },
+  { id: 'payments', label: 'Payments & on-ramps', group: 'crypto' },
   { id: 'nft_games', label: 'NFTs, games & memes', group: 'crypto' },
-  { id: 'faucets', label: 'Faucets, airdrops & earning', group: 'crypto' },
+  { id: 'faucets', label: 'Faucets & airdrops', group: 'crypto' },
   { id: 'gambling', label: 'Gambling & betting', group: 'crypto' },
-  { id: 'media', label: 'News, forums & learning', group: 'crypto' },
+  { id: 'media', label: 'News & forums', group: 'crypto' },
   { id: 'crypto_other', label: 'Crypto, unsorted', group: 'crypto' },
   { id: 'notes', label: 'Note-taking', group: 'not_crypto' },
   { id: 'productivity', label: 'Work & productivity', group: 'not_crypto' },
-  { id: 'email_bigtech', label: 'Email & big-tech accounts', group: 'not_crypto' },
-  { id: 'cloud_files', label: 'Cloud storage & files', group: 'not_crypto' },
-  { id: 'finance_payments', label: 'Banks, payments & brokers', group: 'not_crypto' },
+  { id: 'email_bigtech', label: 'Email & big tech', group: 'not_crypto' },
+  { id: 'cloud_files', label: 'Cloud storage', group: 'not_crypto' },
+  { id: 'finance_payments', label: 'Banks & payments', group: 'not_crypto' },
   { id: 'tax_personal', label: 'Tax & personal finance', group: 'not_crypto' },
   { id: 'dev', label: 'Developer & hosting', group: 'not_crypto' },
-  { id: 'social_media', label: 'Social, media & reference', group: 'not_crypto' },
+  { id: 'social_media', label: 'Social & media', group: 'not_crypto' },
   { id: 'oddities', label: 'Other (not crypto)', group: 'not_crypto' },
 ] as const
 

@@ -19,7 +19,7 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   ...over,
 })
 const detail = (s: DirectorySite, ui: RowUi = IDLE_UI) =>
-  renderToStaticMarkup(createElement(SiteDirectoryDetail, { site: s, ui, onBreakdown: vi.fn(), onPaths: vi.fn(), onRecount: vi.fn(), onRemove: vi.fn() }))
+  renderToStaticMarkup(createElement(SiteDirectoryDetail, { site: s, mark: null, ui, onBreakdown: vi.fn(), onPaths: vi.fn(), onRecount: vi.fn(), onRemove: vi.fn() }))
 
 describe('the paths in an opened row', () => {
   test('are a list under their own heading, each path with its rows and its share of the rows that have a path', () => {
@@ -33,10 +33,12 @@ describe('the paths in an opened row', () => {
 
   test('say how many rows have a path, have the host only and were left out, when they were read, and offer Refresh', () => {
     const out = detail(site())
-    expect(out).toContain('976 rows with a path')
-    expect(out).toContain('20 with the host only')
+    expect(out).toContain('976 with a path')
+    expect(out).toContain('20 host only')
     expect(out).toContain('4 left out (not an address)')
     expect(out).toContain('Refresh')
+    // Refresh sits at the right end of the heading, not at the end of the sentence
+    expect(out.indexOf('Refresh')).toBeLessThan(out.indexOf('corp.example/login'))
   })
 
   test('leave out "left out" when none were', () => {

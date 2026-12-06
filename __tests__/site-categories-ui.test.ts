@@ -35,6 +35,12 @@ describe('CategoryMenu — the menu that moves a site', () => {
     expect(out.indexOf('Not sorted yet (take the category off)')).toBeGreaterThan(out.indexOf('Other (not crypto)'))
   })
 
+  test('shows the two groups side by side, so every category is in view and nothing needs scrolling to', () => {
+    const out = menu('notes')
+    expect(out).toContain('grid grid-cols-2')
+    expect(out.indexOf('aria-label="Crypto"')).toBeLessThan(out.indexOf('aria-label="Not crypto"'))
+  })
+
   test('ticks the category the site is in, and "Not sorted yet" for a site with none; a selection of many ticks nothing', () => {
     expect((menu('wallets').match(/aria-checked="true"/g) ?? []).length).toBe(1)
     expect(menu('wallets')).toMatch(/aria-checked="true"[^>]*><span[^>]*><\/span><span[^>]*>Wallets &amp; custody/)
@@ -130,7 +136,7 @@ describe('SiteDirectoryRow — one site', () => {
 
   test('says a site is selected by its checkbox and its background', () => {
     expect(row({ selected: true })).toMatch(/<input[^>]*checked=""/)
-    expect(row({ selected: true })).toContain('bg-primary/5')
+    expect(row({ selected: true })).toContain('bg-muted/70')
     expect(row()).not.toMatch(/<input[^>]*checked=""/)
   })
 
@@ -297,6 +303,22 @@ describe('the Site Directory page — how it uses them', () => {
     expect(source).not.toContain('EXTRA_COL')
     expect(page).toContain('sort={sort}')
     expect(page).toContain('onSort={setSort}')
+  })
+
+  test('offers Undo after a move of named sites (one, or a ticked selection) and puts each back in the category it had, in one request for each old category', () => {
+    expect(page).toContain('<ToastAction altText="Undo the move"')
+    expect(page).toContain('action: undoAction([[host, before]])')
+    expect(page).toContain('duration: UNDO_SECONDS * 1000')
+    expect(page).toContain('...(allMatching ? {} : { action: undoAction(before), duration: UNDO_SECONDS * 1000 })')
+    expect(page).toContain('groups.set(category, [...(groups.get(category) ?? []), host])')
+    expect(page).toContain('sendJson("POST", { category, hosts })')
+  })
+
+  test('Esc clears the selection, except while a menu or a dialog has the key or the person is typing in a text box', () => {
+    expect(page).toContain('event.key !== "Escape" || pendingRemove !== null')
+    expect(page).toContain('document.querySelector("[data-radix-popper-content-wrapper]")')
+    expect(page).toContain('target.tagName === "TEXTAREA"')
+    expect(read('components/directory-selection-bar.tsx')).toContain('title="Clear the selection (Esc)"')
   })
 
   test('has no phone layout: it is for a laptop or a bigger screen', () => {
