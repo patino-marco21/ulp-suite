@@ -8,6 +8,7 @@ import { ConfidenceBadge } from "@/components/linked-confidence"
 import { rowButton, stop } from "@/components/linked-click"
 import { Loading, TABLE } from "@/components/linked-ui"
 import { useFetched } from "@/components/linked-fetched"
+import { SiteLink } from "@/components/site-link"
 import { formatMoment, rowsBody, rowsKey, sourceLabel, type LoginRowJson, type LoginRowsJson, type RowsQuery } from "@/lib/linked-detail"
 import { formatDay, type CountedPasswordSummaryJson, type LinkedCandidate } from "@/lib/linked-input"
 
@@ -33,7 +34,11 @@ function RowsTable({ rows, login, onCopy, hideSite }: { rows: LoginRowJson[]; lo
         <tbody>
           {rows.map((r, i) => (
             <tr key={`${i}-${r.domain}-${r.password}`} className={`${TABLE.row} align-top`}>
-              {!hideSite && <td className={`${TABLE.td} font-mono`}>{r.domain || "(no site)"}</td>}
+              {!hideSite && (
+                <td className={`${TABLE.td} font-mono`}>
+                  <span className="inline-flex items-center gap-1">{r.domain || "(no site)"}{r.domain && <SiteLink host={r.domain} />}</span>
+                </td>
+              )}
               {showLogin && <td className={`${TABLE.td} min-w-[160px] max-w-[240px] font-mono`}><span className="break-all">{r.login}</span> <span className="text-xs text-muted-foreground">{r.login_type}</span></td>}
               <td className={`${TABLE.td} min-w-[170px]`}>
                 {r.password === "" ? <span className="text-muted-foreground">—</span> : (
@@ -43,7 +48,14 @@ function RowsTable({ rows, login, onCopy, hideSite }: { rows: LoginRowJson[]; lo
                   </span>
                 )}
               </td>
-              <td className={`${TABLE.td} max-w-[200px] truncate font-mono text-muted-foreground`} title={r.url}>{r.url || "—"}</td>
+              <td className={`${TABLE.td} max-w-[200px] font-mono text-muted-foreground`}>
+                {r.url ? (
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate" title={r.url}>{r.url}</span>
+                    <SiteLink address={r.url} />
+                  </span>
+                ) : "—"}
+              </td>
               <td className={`${TABLE.td} whitespace-nowrap text-muted-foreground`}>{formatMoment(r.imported_at)}</td>
               <td className={`${TABLE.td} max-w-[140px] truncate text-muted-foreground`} title={sourceLabel(r)}>{sourceLabel(r)}</td>
             </tr>
@@ -78,7 +90,7 @@ export function PeekRows({ login, site, onCopy, onClose }: { login: string; site
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3" onClick={stop}>
       <div className="flex items-center justify-between gap-2">
-        <h4 className="min-w-0 text-sm font-medium">Rows of <span className="break-all font-mono">{login}</span> on <span className="break-all font-mono">{site}</span></h4>
+        <h4 className="min-w-0 text-sm font-medium">Rows of <span className="break-all font-mono">{login}</span> on <span className="break-all font-mono">{site}</span> <SiteLink host={site} /></h4>
         <Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0" title="Close" aria-label="Close these rows" onClick={onClose}><X className="h-3.5 w-3.5" /></Button>
       </div>
       <RowsPanel query={{ login, site }} onCopy={onCopy} hideSite empty="The table holds no row of this login on this site." />

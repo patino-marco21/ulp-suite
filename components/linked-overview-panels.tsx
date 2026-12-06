@@ -59,6 +59,7 @@ export function LinkedTab({ linked, want, onWant, site, onDropSite, added, marks
           {site && (
             <Badge variant="outline" className="gap-1.5 text-xs font-normal" title="The search starts from the password this login has on that site">
               linked by the password on {site}
+              <SiteLink host={site} />
               <button type="button" aria-label="Drop the site" className="rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" onClick={onDropSite}><X className="h-3 w-3" /></button>
             </Badge>
           )}
