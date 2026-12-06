@@ -289,3 +289,54 @@ describe('SiteRowBody — the note of an opened Site Counts row', () => {
     expect(body({ result: counted({ host: '' }), onMarkChange: () => {} })).not.toContain('Add a note')
   })
 })
+
+describe('SiteRowBody — the layout of an opened Site Counts row', () => {
+  const body = (props: Partial<ComponentProps<typeof SiteRowBody>> = {}) =>
+    renderToStaticMarkup(createElement(SiteRowBody, { result: counted(), mark: null, ...props }))
+  const at = (out: string, text: string) => out.indexOf(text)
+
+  test('puts the subdomains and what is beside them (the paths) in one two-column grid, the subdomains first', () => {
+    const out = body({ beside: createElement('section', null, 'PATHS-BLOCK') })
+    expect(out).toContain('lg:grid-cols-2')
+    expect(at(out, 'Subdomains with the most rows')).toBeGreaterThan(0)
+    expect(at(out, 'Subdomains with the most rows')).toBeLessThan(at(out, 'PATHS-BLOCK'))
+    // one grid holds both
+    const grid = out.slice(at(out, 'lg:grid-cols-2'))
+    expect(grid).toContain('app.corp.example')
+    expect(grid).toContain('PATHS-BLOCK')
+  })
+
+  test('puts what goes under them (the split) across the width, after the grid, and the meta (the category) at the end of the numbers line', () => {
+    const out = body({ beside: createElement('section', null, 'PATHS-BLOCK'), extra: createElement('section', null, 'SPLIT-BLOCK'), meta: createElement('span', null, 'CATEGORY-PILL') })
+    expect(at(out, 'SPLIT-BLOCK')).toBeGreaterThan(at(out, 'PATHS-BLOCK'))
+    expect(at(out, 'CATEGORY-PILL')).toBeGreaterThan(at(out, 'on the site itself'))
+    expect(at(out, 'CATEGORY-PILL')).toBeLessThan(at(out, 'Subdomains with the most rows'))
+    // the split is not inside the grid of the two columns: the grid's own <div> is closed before it
+    const open = out.lastIndexOf('<div', at(out, 'lg:grid-cols-2'))
+    let depth = 0
+    let close = -1
+    for (const tag of out.slice(open).matchAll(/<(\/?)div\b/g)) {
+      depth += tag[1] === '/' ? -1 : 1
+      if (depth === 0) { close = open + (tag.index ?? 0); break }
+    }
+    expect(close).toBeGreaterThan(at(out, 'PATHS-BLOCK'))
+    expect(close).toBeLessThan(at(out, 'SPLIT-BLOCK'))
+  })
+
+  test('a site with no subdomains still holds its column, with a quiet line, so the paths do not jump to the left', () => {
+    const out = body({ result: counted({ top_subdomains: [], subdomains: 0, subdomain_count: 0 }), beside: createElement('section', null, 'PATHS-BLOCK') })
+    expect(out).toContain('No subdomains.')
+    expect(at(out, 'No subdomains.')).toBeLessThan(at(out, 'PATHS-BLOCK'))
+  })
+
+  test('with nothing beside it, a site with no subdomains has no grid at all', () => {
+    expect(body({ result: counted({ top_subdomains: [] }) })).not.toContain('lg:grid-cols-2')
+  })
+
+  test('the subdomains are listed as the directory lists them, a row each with its rows at the right', () => {
+    const out = body()
+    expect(out).toContain('divide-y')
+    expect(out).toContain('app.corp.example')
+    expect(out).toContain('href="https://app.corp.example/"')
+  })
+})

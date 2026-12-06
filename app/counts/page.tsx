@@ -20,8 +20,8 @@ import {
 } from "@/lib/site-counts-input"
 import { markFilterCounts, markRank, markStateOf, matchesMarkFilter, type MarkFilter, type MarkState, type SiteMarkPatch } from "@/lib/site-marks-input"
 import { createSiteMarksStore } from "@/lib/site-marks-client"
-import { COLS, SiteRow, type CountRow } from "@/components/site-count-row"
-import { SiteCountMore } from "@/components/site-count-more"
+import { COLS, SiteRow, type CountRow, type SiteRowDetail } from "@/components/site-count-row"
+import { siteCountParts } from "@/components/site-count-more"
 import { useSiteExtras } from "@/hooks/use-site-extras"
 import { SiteMarkFilter } from "@/components/site-mark-filter"
 import { SortHeader } from "@/components/site-sort-header"
@@ -92,6 +92,22 @@ export default function SiteCountsPage() {
   const chipCounts = markFilterCounts(siteRows.map(markStateOfRow))
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
   const onMarkChange = (host: string, patch: SiteMarkPatch) => marksStore.change(host, patch)
+  /** What the opened row of a site with rows adds: its category, its paths and its split, read from the directory when the row is opened. */
+  const countDetail = (row: CountRow): SiteRowDetail => {
+    const host = row.result.host
+    const parts = siteCountParts({
+      host,
+      site: extras.siteOf(host),
+      stored: extras.storedOf(host),
+      ui: extras.uiOf(host),
+      windowed: countedInWindow,
+      onReload: () => extras.open(host),
+      onPaths: () => extras.readPaths(host),
+      onBreakdown: () => extras.readSplit(host),
+      onCategory: category => extras.setCategory(host, category),
+    })
+    return { onOpen: () => extras.open(host), meta: parts.meta, beside: parts.beside, body: parts.below }
+  }
 
   async function readFile(file: File) {
     if (running) return
@@ -359,22 +375,7 @@ export default function SiteCountsPage() {
                     mark={marksSnap.marks[row.result.host] ?? null}
                     availability={markAvailability}
                     onMarkChange={onMarkChange}
-                    detail={(row.result.count ?? 0) > 0 ? {
-                      onOpen: () => extras.open(row.result.host),
-                      body: (
-                        <SiteCountMore
-                          host={row.result.host}
-                          site={extras.siteOf(row.result.host)}
-                          stored={extras.storedOf(row.result.host)}
-                          ui={extras.uiOf(row.result.host)}
-                          windowed={countedInWindow}
-                          onReload={() => extras.open(row.result.host)}
-                          onPaths={() => extras.readPaths(row.result.host)}
-                          onBreakdown={() => extras.readSplit(row.result.host)}
-                          onCategory={category => extras.setCategory(row.result.host, category)}
-                        />
-                      ),
-                    } : undefined}
+                    detail={(row.result.count ?? 0) > 0 ? countDetail(row) : undefined}
                   />
                 ))}
                 {rows.length > 0 && shown.length === 0 && (

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react"
 import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react"
+import { Quiet, Section } from "@/components/site-detail-parts"
 import { SiteLink } from "@/components/site-link"
 import { MARK_CELL, MarkNoteAction, STATUS_STYLE, SiteMarkCell, SiteNoteLine, type MarkSaver } from "@/components/site-mark-cell"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
@@ -33,12 +34,17 @@ export const COLS = {
 }
 
 /**
- * What a page adds to a row: it opens the row (even one the counts would not open), shows `cell` in the row at wide widths when it has one, and `body` under
- * the numbers of the detail, and is told when the row is opened. The Site Counts page passes a `body` and `onOpen` for a site with rows (its paths and its
- * split); it has no `cell`, so the columns of its header still line up.
+ * What a page adds to a row: it opens the row (even one the counts would not open), shows `cell` in the row at wide widths when it has one, is told when the
+ * row is opened, and fills three places of the opened detail: `meta` at the right end of the line of numbers, `beside` next to the subdomains, `body` under
+ * both. The Site Counts page passes `meta`, `beside`, `body` and `onOpen` for a site with rows (its category, its paths, its split); it has no `cell`, so the
+ * columns of its header still line up.
  */
 export interface SiteRowDetail {
   body: ReactNode
+  /** At the right end of the line of numbers: the site's category. */
+  meta?: ReactNode
+  /** In the second column, next to the subdomains: the paths with the most rows. */
+  beside?: ReactNode
   cell?: ReactNode
   /** The site's category, under its name (a pill that is also its menu). */
   category?: ReactNode
@@ -50,18 +56,23 @@ interface SiteRowBodyProps {
   mark: SiteMark | null
   /** The pasted lines the site stands for; listed when there is more than one. */
   lines?: string[]
-  /** What the Site Directory adds under the numbers. */
+  /** What the page adds under the subdomains and the pasted lines. */
   extra?: ReactNode
+  /** At the right end of the line of numbers. */
+  meta?: ReactNode
+  /** Next to the subdomains, in the second column. */
+  beside?: ReactNode
   /** Saves a change of the site's mark: the note of the opened row can then be added or edited from here. */
   onMarkChange?: MarkSaver
 }
 
 /**
- * What an opened row shows: the whole note first (the row shows two lines of it), then the numbers, the subdomains with the most rows, the pasted lines
- * of a site that stands for several, and `extra`.
+ * What an opened row shows, top to bottom: the whole note (the row shows two lines of it), the line of numbers (with `meta` at its right end), the
+ * subdomains with the most rows and `beside` side by side, the pasted lines of a site that stands for several, and `extra` across the width.
  */
-export function SiteRowBody({ result, mark, lines, extra, onMarkChange }: SiteRowBodyProps) {
+export function SiteRowBody({ result, mark, lines, extra, meta, beside, onMarkChange }: SiteRowBodyProps) {
   const markable = onMarkChange !== undefined && isMarkableHost(result.host)
+  const subdomains = result.top_subdomains
   return (
     <>
       {mark?.note && (
@@ -79,31 +90,45 @@ export function SiteRowBody({ result, mark, lines, extra, onMarkChange }: SiteRo
       {!mark?.note && markable && (
         <div className="-ml-2"><MarkNoteAction host={result.host} mark={mark} onChange={onMarkChange} /></div>
       )}
-      {result.count !== null && (
-        <p className="text-xs text-muted-foreground">
-          <span className="tabular-nums">{fmt(result.host_count)}</span> on the site itself
-          {result.subdomain_count === null
-            ? " · subdomains not counted"
-            : <>{" · "}<span className="tabular-nums">{fmt(result.subdomain_count)}</span> on {fmt(result.subdomains)} subdomain{result.subdomains === 1 ? "" : "s"}</>}
-        </p>
+      {(result.count !== null || meta) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          {result.count !== null && (
+            <p className="text-xs text-muted-foreground">
+              <span className="tabular-nums">{fmt(result.host_count)}</span> on the site itself
+              {result.subdomain_count === null
+                ? " · subdomains not counted"
+                : <>{" · "}<span className="tabular-nums">{fmt(result.subdomain_count)}</span> on {fmt(result.subdomains)} subdomain{result.subdomains === 1 ? "" : "s"}</>}
+            </p>
+          )}
+          {meta}
+        </div>
       )}
-      {result.top_subdomains.length > 0 && (
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">
-            Subdomains with the most rows{result.subdomains !== null && result.subdomains > result.top_subdomains.length
-              ? ` (${result.top_subdomains.length} of ${result.subdomains.toLocaleString()})` : ""}
-          </p>
-          <ul className="text-xs font-mono">
-            {result.top_subdomains.map(s => (
-              <li key={s.domain} className="flex justify-between gap-4 py-0.5">
-                <span className="flex min-w-0 items-center gap-1">
-                  <span className="truncate" title={s.domain}>{s.domain}</span>
-                  <SiteLink host={s.domain} />
-                </span>
-                <span className="tabular-nums text-muted-foreground">{s.count.toLocaleString()}</span>
-              </li>
-            ))}
-          </ul>
+      {(subdomains.length > 0 || beside) && (
+        <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+          {(subdomains.length > 0 || result.count !== null) && (
+            <Section
+              title="Subdomains with the most rows"
+              hint={result.subdomains !== null && result.subdomains > subdomains.length && subdomains.length > 0
+                ? `${subdomains.length} of ${result.subdomains.toLocaleString()}` : undefined}
+            >
+              {subdomains.length > 0 ? (
+                <ul className="divide-y divide-border/60">
+                  {subdomains.map(s => (
+                    <li key={s.domain} className="flex items-center justify-between gap-4 py-1">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate font-mono text-xs" title={s.domain}>{s.domain}</span>
+                        <SiteLink host={s.domain} />
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{s.count.toLocaleString()}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Quiet>{result.subdomain_count === null ? "Subdomains were not counted." : "No subdomains."}</Quiet>
+              )}
+            </Section>
+          )}
+          {beside}
         </div>
       )}
       {lines !== undefined && lines.length > 1 && (
@@ -207,7 +232,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
 
       {open && expandable && (
         <div className="border-t bg-muted/20 px-4 py-2 space-y-2">
-          <SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} onMarkChange={patch => onMarkChange(result.host, patch)} />
+          <SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} meta={detail?.meta} beside={detail?.beside} onMarkChange={patch => onMarkChange(result.host, patch)} />
         </div>
       )}
     </div>

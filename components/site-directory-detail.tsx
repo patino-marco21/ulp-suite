@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { BreakdownBar, BreakdownLegend } from "@/components/breakdown-bar"
 import { fmt } from "@/components/site-count-row"
+import { Quiet, Section, WorkingNote } from "@/components/site-detail-parts"
 import { SiteLink } from "@/components/site-link"
 import { MarkNoteAction, type MarkSaver } from "@/components/site-mark-cell"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
@@ -24,38 +24,6 @@ export interface RowUi {
 }
 
 export const IDLE_UI: RowUi = { breakdown: "idle", error: null, paths: "idle", pathsError: null, recounting: false }
-
-/** The wait for a split or for paths. A very broad site takes several seconds, so after four the note says so; it owns its timer so the page does not render for it. */
-export function WorkingNote({ label = "Working out the split…" }: { label?: string }) {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const id = setTimeout(() => setSlow(true), 4000)
-    return () => clearTimeout(id)
-  }, [])
-  return (
-    <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-      <Loader2 className="h-3.5 w-3.5 animate-spin" />{label}{slow ? " A very broad site takes several seconds." : ""}
-    </p>
-  )
-}
-
-/** One block of the opened row: a small heading (with what it is a part of, when it is, and an action of the block at its right end) and its content. */
-export function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="min-w-0 space-y-2">
-      <div className="flex min-h-6 items-center justify-between gap-2">
-        <h3 className="flex items-baseline gap-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          {title}
-          {hint && <span className="font-normal normal-case tracking-normal">{hint}</span>}
-        </h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-export const Quiet = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>
 
 interface PathsSectionProps {
   paths: SitePaths | null
@@ -129,7 +97,7 @@ export function SplitSection({ breakdown, note, empty, ui, onBreakdown }: SplitS
   return (
     <Section title="Logins by type">
       {empty && <Quiet>No rows, so nothing to split.</Quiet>}
-      {!empty && ui.breakdown === "working" && <WorkingNote />}
+      {!empty && ui.breakdown === "working" && <WorkingNote label="Working out the split…" />}
       {!empty && ui.breakdown !== "working" && breakdown && (
         <div className="space-y-2">
           <BreakdownBar breakdown={breakdown} className="h-2.5" />

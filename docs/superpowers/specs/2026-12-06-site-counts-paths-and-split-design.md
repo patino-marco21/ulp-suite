@@ -10,7 +10,7 @@ The Site Directory's opened row shows more than the Site Counts row: the paths w
 
 ## What an opened row shows
 
-Under the numbers, the subdomains and the pasted lines it already had, a row with rows now shows:
+A row with rows now shows (the layout is in `2026-12-06-site-counts-row-layout-design.md`: the paths beside the subdomains, the split across the width under them, the category at the end of the line of numbers):
 
 - **Category:** the site's category as the button that opens the menu to move it (the same menu as the directory). A site with none says "Add a category".
 - **Paths with the most rows:** the block of the directory (ten paths, each with its rows, its share and the arrow that opens it; how many rows have a path, have the host only, were left out; when they were read; Refresh; Try again).
