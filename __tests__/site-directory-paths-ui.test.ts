@@ -45,10 +45,23 @@ describe('the paths in an opened row', () => {
     expect(detail(site({ paths: { items: [], with_path: 0, no_path: 50, left_out: 0, at: '2026-12-06 10:00:00' } }))).not.toContain('left out')
   })
 
-  test('are plain text, never links: the open arrow opens a site\'s front page only', () => {
+  test('each has the arrow that opens that page in another tab: the link is built from the path as it is listed (host and path), over https', () => {
     const out = detail(site())
     const section = out.slice(out.indexOf('Paths with the most rows'), out.indexOf('Logins by type'))
-    expect(section).not.toContain('<a ')
+    expect(section).toContain('href="https://corp.example/login"')
+    expect(section).toContain('href="https://app.corp.example/signin"')
+    expect(section).toContain('href="https://corp.example/account"')
+    expect((section.match(/<a /g) ?? []).length).toBe(3)
+    expect(section).toContain('aria-label="Open app.corp.example/signin in a new tab"')
+    expect(section).toContain('target="_blank"')
+    expect(section).toContain('rel="noopener noreferrer"')
+  })
+
+  test('a path that is not an ordinary path has no arrow, and the rest of the list is as before', () => {
+    const out = detail(site({ paths: { items: [{ path: 'corp.example/login', count: 9 }, { path: 'corp.example/::pw', count: 3 }], with_path: 12, no_path: 0, left_out: 0, at: '2026-12-06 10:00:00' } }))
+    const section = out.slice(out.indexOf('Paths with the most rows'), out.indexOf('Logins by type'))
+    expect(section).toContain('corp.example/::pw')
+    expect((section.match(/<a /g) ?? []).length).toBe(1)
   })
 
   test('say so when every row is the bare host', () => {

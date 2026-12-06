@@ -16,6 +16,7 @@ import Link from "next/link"
 import { localToUtcIso } from "@/lib/imported-window"
 import { ImportedWindowFilter, EMPTY_IMPORTED_WINDOW, type ImportedWindowValue } from "@/components/imported-window-filter"
 import { SafeDescription } from "@/components/safe-description"
+import { SiteLink } from "@/components/site-link"
 
 interface BreachRecord {
   breach_name: string
@@ -184,6 +185,7 @@ export default function BreachDetailPage() {
               {breach.domain && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <Globe className="h-3 w-3" />{breach.domain}
+                  <SiteLink host={breach.domain} />
                 </span>
               )}
               {breach.breach_date && (

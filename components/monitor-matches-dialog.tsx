@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react"
 import { formatRelativeTime } from "@/lib/format-relative-time"
+import { SiteLink } from "@/components/site-link"
 import type { MonitorMatchTarget, MonitorMatchRow } from "@/hooks/useMonitorMatches"
 
 interface MonitorMatchesDialogProps {
@@ -91,11 +92,19 @@ export function MonitorMatchesDialog({
               <tbody>
                 {matches.map((m, i) => (
                   <tr key={i} className="border-b hover:bg-muted/40">
-                    <td className="max-w-xs truncate px-3 py-2 font-mono text-xs text-muted-foreground" title={m.url}>{m.url}</td>
+                    <td className="max-w-xs px-3 py-2">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate font-mono text-xs text-muted-foreground" title={m.url}>{m.url}</span>
+                        <SiteLink address={m.url} />
+                      </span>
+                    </td>
                     <td className="max-w-xs truncate px-3 py-2 font-mono text-xs" title={m.email}>{m.email}</td>
                     <td className="max-w-xs truncate px-3 py-2 font-mono text-xs font-medium" title={m.password}>{m.password}</td>
                     <td className="px-3 py-2">
-                      <Badge variant="outline" className="text-xs font-normal">{m.domain}</Badge>
+                      <span className="inline-flex items-center gap-1 align-middle">
+                        <Badge variant="outline" className="text-xs font-normal">{m.domain}</Badge>
+                        <SiteLink host={m.domain} />
+                      </span>
                       {m.is_new && (
                         <Badge className="text-xs font-normal ml-1.5 bg-primary/10 text-primary border-primary/20">NEW</Badge>
                       )}

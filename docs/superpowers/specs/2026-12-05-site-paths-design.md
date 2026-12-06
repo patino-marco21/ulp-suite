@@ -48,7 +48,7 @@ SQLite, five columns on `site_directory`: `paths` (the top ten as JSON), `paths_
 
 ## The page
 
-In an opened row, under "Subdomains with the most rows" and above "Logins by type": **Paths with the most rows**, ten of them, each with its rows and its share of the rows that have a path, as plain text (the open arrow opens a site's front page only, never a path). Under the list: "N rows with a path · N with the host only · N left out (not an address). Read 3 days ago." and a **Refresh** button; a sentence "Read over N rows; the site has M now." when the table has moved on. A site with no paths says "No paths: every row is the bare host."; a site with no rows says so and reads nothing.
+In an opened row, under "Subdomains with the most rows" and above "Logins by type": **Paths with the most rows**, ten of them, each with its rows and its share of the rows that have a path, each with the little arrow that opens that page in another tab (see "The arrow" below). Under the list: "N rows with a path · N with the host only · N left out (not an address). Read 3 days ago." and a **Refresh** button; a sentence "Read over N rows; the site has M now." when the table has moved on. A site with no paths says "No paths: every row is the bare host."; a site with no rows says so and reads nothing.
 
 The click is the demand: opening a row that has none reads them (together with the split), and Recount and Refresh read them again. There is no automatic refresh: each read is gigabytes on a broad site, and the split's refresh after every batch is cost enough.
 
@@ -57,3 +57,12 @@ The click is the demand: opening a row that has none reads them (together with t
 - A **folders** view (everything under `/applications` as one line), which would merge locale variants of a page. It needs a second grouping over the same rows.
 - An automatic refresh of the stored paths after an import.
 - Paths on the Site Counts page (its rows are not stored, and a count of 100 sites would then read every site's urls).
+
+## The arrow
+
+Added the same night, at the owner's request: every site, path and URL shown as data has the little arrow that opens it in another tab. This replaces the earlier rule that an arrow opened a site's front page only and never a path.
+
+- A **site name** (or a domain) still opens its front page, `https://host/`.
+- A **path or a URL** opens that page. The link is never copied from the text: `pageUrl` (`lib/site-url.ts`) reads the scheme and replaces it with https (a script, a data URL or a file is refused), requires a plain host (no login before it, no port, no space), keeps the path, **drops the query string and the fragment**, percent-encodes what is not ASCII, and gives **no arrow** for a path that is not an ordinary path: a doubled slash, a star after a slash, a space or control character, a backslash, or **a colon anywhere** (a credential line is `url:login:password`, so a colon in a path may be the start of a login; a real path with a colon loses its arrow, which costs a link where the other way costs a password sent to a site). Text over 2,048 characters, or a path over 1,024, gets none either.
+- The link opens in a new tab with `rel="noopener noreferrer"` and no referrer, and its click never opens the row or dialog it sits in.
+- Where: the paths of an opened Directory row; the lines pasted for a merged site on Site Counts; the URL and the domain of a row in the Credentials table, the domain in Lookup results, the URL and domain of the monitor matches, and the domain of a breach (list and page). Site names and subdomains already had it.

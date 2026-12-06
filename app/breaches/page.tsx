@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/useAuth"
 import Link from "next/link"
+import { SiteLink } from "@/components/site-link"
 
 interface BreachRow {
   breach_name: string
@@ -238,6 +239,7 @@ export default function BreachesPage() {
                           {b.domain ? (
                             <span className="flex items-center gap-1 text-xs text-muted-foreground">
                               <Globe className="h-3 w-3" />{b.domain}
+                              <SiteLink host={b.domain} />
                             </span>
                           ) : (
                             <span className="text-xs text-muted-foreground/40">—</span>

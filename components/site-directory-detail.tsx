@@ -147,7 +147,10 @@ export function SiteDirectoryDetail({ site, mark, ui, onBreakdown, onPaths, onRe
             <ul className="divide-y divide-border/60">
               {paths.items.map(item => (
                 <li key={item.path} className="flex items-center justify-between gap-4 py-1">
-                  <span className="truncate font-mono text-xs" title={item.path}>{item.path}</span>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate font-mono text-xs" title={item.path}>{item.path}</span>
+                    <SiteLink address={item.path} />
+                  </span>
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     {item.count.toLocaleString()}
                     {paths.with_path > 0 && <span className="ml-2 inline-block w-12 text-right">{formatShare((item.count / paths.with_path) * 100)}</span>}

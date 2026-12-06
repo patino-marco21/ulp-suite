@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/useAuth"
 import { localToUtcIso } from "@/lib/imported-window"
+import { SiteLink } from "@/components/site-link"
 import { ImportedWindowFilter, EMPTY_IMPORTED_WINDOW, type ImportedWindowValue } from "@/components/imported-window-filter"
 import { BATCH_MAX_QUERIES, buildBatchRequest, suggestBatchKind, type BatchKind } from "@/lib/batch-input"
 
@@ -105,7 +106,12 @@ function ResultBlock({ query, res, onCopy }: {
                 <tr key={i} className="border-t hover:bg-muted/20">
                   <td className="px-3 py-1.5 font-mono max-w-[180px] truncate">{r.email}</td>
                   <td className="px-3 py-1.5 font-mono max-w-[140px] truncate">{r.password}</td>
-                  <td className="px-3 py-1.5 font-mono max-w-[120px] truncate">{r.domain}</td>
+                  <td className="px-3 py-1.5 font-mono max-w-[140px]">
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate">{r.domain}</span>
+                      <SiteLink host={r.domain} />
+                    </span>
+                  </td>
                   <td className="px-3 py-1.5 max-w-[120px] truncate text-muted-foreground">{r.breach_name || "—"}</td>
                   <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">
                     {r.imported_at ? new Date(r.imported_at).toLocaleDateString() : "—"}
