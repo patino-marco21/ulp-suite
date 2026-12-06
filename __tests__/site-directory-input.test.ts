@@ -2,13 +2,39 @@ import { describe, test, expect } from 'vitest'
 import {
   SORT_CHOICES, sortChoiceValue, sortOfChoice,
   DIRECTORY_PAGE_SIZE, breakdownNote, breakdownShares, breakdownTotal, directoryParams, directoryQueryFromParams, directoryResult, formatShare,
-  needsBreakdown, statusLine, type DirectorySite,
+  needsBreakdown, needsPaths, pathsNote, pathsTotal, PATHS_SHOWN, statusLine, type DirectorySite, type SitePaths,
 } from '@/lib/site-directory-input'
 
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-11-21 10:00:00', last_counted_at: '2026-11-21 10:00:00', times_counted: 1,
   count: 30, host_count: 10, subdomain_count: 20, subdomains: 2, top_subdomains: [{ domain: 'app.corp.example', count: 15 }],
-  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, mark: null, category: null, ...over,
+  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, paths: null, mark: null, category: null, ...over,
+})
+
+describe('the paths of a site', () => {
+  const paths = (over: Partial<SitePaths> = {}): SitePaths => ({ items: [{ path: 'corp.example/login', count: 9 }], with_path: 9, no_path: 20, left_out: 1, at: '2026-12-06 10:00:00', ...over })
+
+  test('are worked out when a row is opened that has none, unless the site is known to have no rows', () => {
+    expect(needsPaths(site({ paths: null, count: 30 }))).toBe(true)
+    expect(needsPaths(site({ paths: null, count: null }))).toBe(true)
+    expect(needsPaths(site({ paths: null, count: 0 }))).toBe(false)
+    expect(needsPaths(site({ paths: paths() }))).toBe(false)
+  })
+
+  test('were read over every row of the site: the rows with a path, with the host only and left out', () => {
+    expect(pathsTotal(paths())).toBe(30)
+  })
+
+  test('say so when they were read over another number of rows than the site has now, and nothing when they agree or a number is unknown', () => {
+    expect(pathsNote(site({ count: 30, paths: paths() }))).toBeNull()
+    expect(pathsNote(site({ count: 1234, paths: paths() }))).toBe('Read over 30 rows; the site has 1,234 now.')
+    expect(pathsNote(site({ count: null, paths: paths() }))).toBeNull()
+    expect(pathsNote(site({ count: 30, paths: null }))).toBeNull()
+  })
+
+  test('are shown ten at a time', () => {
+    expect(PATHS_SHOWN).toBe(10)
+  })
 })
 
 describe('the Sort menu', () => {

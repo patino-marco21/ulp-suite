@@ -20,7 +20,7 @@ const page = read('app/directory/page.tsx')
 const counts = (over: Partial<CategoryCounts> = {}): CategoryCounts => ({ ...emptyCategoryCounts(), ...over })
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-12-01 10:00:00', last_counted_at: '2026-12-01 10:00:00', times_counted: 1, count: 1234, host_count: 1000,
-  subdomain_count: 234, subdomains: 3, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, mark: null, category: 'wallets', ...over,
+  subdomain_count: 234, subdomains: 3, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, paths: null, mark: null, category: 'wallets', ...over,
 })
 
 describe('CategoryMenu — the menu that moves a site', () => {

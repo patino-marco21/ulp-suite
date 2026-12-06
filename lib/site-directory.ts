@@ -14,7 +14,7 @@ import {
   SITE_CATEGORIES, SITE_CATEGORY_IDS, emptyCategoryCounts, filterCategories, isSiteCategory,
   type CategoryCounts, type RowsCounts, type SiteCategory,
 } from '@/lib/site-categories-input'
-import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite } from '@/lib/site-directory-input'
+import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite, type SitePaths } from '@/lib/site-directory-input'
 import { refreshState } from '@/lib/site-directory-state'
 
 const SEED_FLAG = 'site_directory_seeded'
@@ -137,6 +137,14 @@ export function staleCount(fingerprint: string): number {
 
 // ── The split ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Stores the paths of a site, replacing the ones it had. */
+export function storePaths(host: string, paths: Omit<SitePaths, 'at'>): boolean {
+  return dbRun(
+    `UPDATE site_directory SET paths = ?, paths_with = ?, paths_none = ?, paths_junk = ?, paths_at = datetime('now') WHERE host = ?`,
+    [JSON.stringify(paths.items), paths.with_path, paths.no_path, paths.left_out, host],
+  ).changes > 0
+}
+
 export function storeBreakdown(host: string, counts: BreakdownCounts, fingerprint: string | null): boolean {
   return dbRun(
     `UPDATE site_directory SET bd_email = ?, bd_phone = ?, bd_username = ?, bd_other = ?, bd_at = datetime('now'), bd_fp = ? WHERE host = ?`,
@@ -168,6 +176,11 @@ export interface Row {
   bd_username: number | null
   bd_other: number | null
   bd_at: string | null
+  paths: string | null
+  paths_with: number | null
+  paths_none: number | null
+  paths_junk: number | null
+  paths_at: string | null
   mark_status: string | null
   mark_note: string | null
   mark_by: string | null
@@ -177,8 +190,20 @@ export interface Row {
 
 export const COLUMNS = `d.host, d.first_added_at, d.last_counted_at, d.times_counted, d.row_count, d.host_count, d.subdomain_count, d.subdomains, d.top_subdomains,
   d.counted_at, d.count_error, d.bd_email, d.bd_phone, d.bd_username, d.bd_other, d.bd_at,
+  d.paths, d.paths_with, d.paths_none, d.paths_junk, d.paths_at,
   m.status AS mark_status, m.note AS mark_note, m.updated_by AS mark_by, m.updated_at AS mark_at, c.category AS category`
 export const FROM = `FROM site_directory d LEFT JOIN site_marks m ON m.host = d.host LEFT JOIN site_categories c ON c.host = d.host`
+
+function parsePathItems(json: string | null): Array<{ path: string; count: number }> {
+  if (!json) return []
+  try {
+    const value: unknown = JSON.parse(json)
+    if (!Array.isArray(value)) return []
+    return value.filter((v): v is { path: string; count: number } => typeof v?.path === 'string' && typeof v?.count === 'number')
+  } catch {
+    return []
+  }
+}
 
 function parseTop(json: string | null): Array<{ domain: string; count: number }> {
   if (!json) return []
@@ -207,6 +232,9 @@ export function toSite(r: Row): DirectorySite {
     breakdown: r.bd_at === null
       ? null
       : { email: r.bd_email ?? 0, phone: r.bd_phone ?? 0, username: r.bd_username ?? 0, other: r.bd_other ?? 0, at: r.bd_at },
+    paths: r.paths_at === null
+      ? null
+      : { items: parsePathItems(r.paths), with_path: r.paths_with ?? 0, no_path: r.paths_none ?? 0, left_out: r.paths_junk ?? 0, at: r.paths_at },
     mark: r.mark_status !== null || r.mark_note !== null
       ? { status: r.mark_status as SiteMarkStatus | null, note: r.mark_note, updated_by: r.mark_by, updated_at: r.mark_at }
       : null,

@@ -73,7 +73,9 @@ export function createLimiter(max: number) {
   }
 }
 
-const limiter = createLimiter(BREAKDOWN_MAX_PARALLEL)
+/** Shared by the split and the paths (lib/site-directory-paths.ts): both read a broad site's rows, and a closed connection does not stop either query. */
+export const heavyQueryLimiter = createLimiter(BREAKDOWN_MAX_PARALLEL)
+const limiter = heavyQueryLimiter
 
 /** The split of one site. Throws BreakdownError('unavailable') without the reversed-domain key on every part, BreakdownError('too_broad') past the time limit. */
 export function breakdownFor(host: string): Promise<BreakdownCounts> {

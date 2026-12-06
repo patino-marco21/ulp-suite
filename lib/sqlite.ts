@@ -361,9 +361,19 @@ function initSchema(db: Database.Database): void {
       bd_username     INTEGER,
       bd_other        INTEGER,
       bd_at           TEXT,
-      bd_fp           TEXT
+      bd_fp           TEXT,
+      paths           TEXT,
+      paths_with      INTEGER,
+      paths_none      INTEGER,
+      paths_junk      INTEGER,
+      paths_at        TEXT
     )
   `)
+  // The paths with the most rows (lib/site-directory-paths.ts), worked out when a directory row is opened: the top paths as JSON, and how many of the site's rows
+  // have a path, have none (the host only) or were left out. Added to a directory that was made before them; idempotent like the ALTERs below.
+  for (const column of ['paths TEXT', 'paths_with INTEGER', 'paths_none INTEGER', 'paths_junk INTEGER', 'paths_at TEXT']) {
+    try { db.exec(`ALTER TABLE site_directory ADD COLUMN ${column}`) } catch {}
+  }
 
   // Categories on the Site Directory page (lib/site-categories.ts): one per site, kept under the host the counts name, apart from site_directory so that
   // removing a site from the directory does not throw away the work of sorting it. `source` says whether a person or the one-off seed put it there, so a
