@@ -5,6 +5,7 @@ import {
   SITE_COUNTS_REQUEST_SIZE,
   nextSiteSort,
   orderSiteRows,
+  mergeSiteRows,
   planSites,
   siteCountsCsv,
   siteEntry,
@@ -200,26 +201,94 @@ describe('siteCountsCsv', () => {
       { site: 'quiet.tld', result: none },
     ])
     expect(csv.split('\n')).toEqual([
-      'site,counted_as,rows,on_host,on_subdomains,subdomains,top_subdomains,note',
-      '"https://www.example.tld/login","example.tld",150,30,120,3,"login.example.tld (100); app.example.tld (15)",""',
-      '"quiet.tld","quiet.tld",0,0,0,0,"",""',
+      'site,counted_as,rows,on_host,on_subdomains,subdomains,top_subdomains,note,pasted',
+      '"https://www.example.tld/login","example.tld",150,30,120,3,"login.example.tld (100); app.example.tld (15)","",""',
+      '"quiet.tld","quiet.tld",0,0,0,0,"","",""',
     ])
   })
 
   test('a site that could not be counted has empty numbers and says why, so a blank is never read as zero', () => {
     const csv = siteCountsCsv([{ site: 'huge.tld', result: failed }])
-    expect(csv.split('\n')[1]).toBe('"huge.tld","huge.tld",,,,,"","too broad to count in the time allowed"')
+    expect(csv.split('\n')[1]).toBe('"huge.tld","huge.tld",,,,,"","too broad to count in the time allowed",""')
   })
 
   test('subdomains that were not counted (null) are empty cells, the host counts stay', () => {
     const hostOnly: SiteCount = { ...found, subdomain_count: null, subdomains: null, top_subdomains: [], count: 30 }
     expect(siteCountsCsv([{ site: 'example.tld', result: hostOnly }]).split('\n')[1])
-      .toBe('"example.tld","example.tld",30,30,,,"",""')
+      .toBe('"example.tld","example.tld",30,30,,,"","",""')
   })
 
   test('a site written as a spreadsheet formula is text in the file', () => {
     const csv = siteCountsCsv([{ site: '=HYPERLINK("http://x.tld")', result: { ...none, host: 'x.tld' } }])
     expect(csv.split('\n')[1].startsWith(`"'=HYPERLINK(""http://x.tld"")"`)).toBe(true)
+  })
+})
+
+describe('mergeSiteRows — pasted lines that count to one host are one site', () => {
+  const at = (host: string, count: number | null, over: Partial<SiteCount> = {}): SiteCount => ({
+    host, found: (count ?? 0) > 0, count, host_count: count, subdomain_count: count === null ? null : 0, subdomains: count === null ? null : 0,
+    top_subdomains: [], ...over,
+  })
+  const notASite: SiteCount = { host: '', found: false, count: null, host_count: null, subdomain_count: null, subdomains: null, top_subdomains: [], error: 'not a site address' }
+
+  test('lines of one host become one row, named by the host and listing the lines in the order pasted', () => {
+    const merged = mergeSiteRows([
+      { site: 'github.com/bitcoin/bitcoin', result: at('github.com', 5816891, { searched_as: 'github.com' }) },
+      { site: 'coinbase.com', result: at('coinbase.com', 3512904) },
+      { site: 'github.com/etotheipi/BitcoinArmory', result: at('github.com', 5816891, { searched_as: 'github.com' }) },
+      { site: 'coinbase.com/exchange', result: at('coinbase.com', 3512904, { searched_as: 'coinbase.com' }) },
+    ])
+    expect(merged.map(r => r.site)).toEqual(['github.com', 'coinbase.com'])
+    expect(merged[0].lines).toEqual(['github.com/bitcoin/bitcoin', 'github.com/etotheipi/BitcoinArmory'])
+    expect(merged[1].lines).toEqual(['coinbase.com', 'coinbase.com/exchange'])
+    expect(merged[0].result.count).toBe(5816891)
+  })
+
+  test('a host pasted once keeps its line as the name, so a row nothing was merged into reads as it did before', () => {
+    const [only] = mergeSiteRows([{ site: 'https://www.corp.tld/login', result: at('corp.tld', 7, { searched_as: 'corp.tld' }) }])
+    expect(only.site).toBe('https://www.corp.tld/login')
+    expect(only.lines).toEqual(['https://www.corp.tld/login'])
+    expect(only.result.searched_as).toBe('corp.tld')
+  })
+
+  test('entries that are not a site have no host to share, so each stays its own row', () => {
+    const merged = mergeSiteRows([
+      { site: 'localhost', result: notASite },
+      { site: 'nothing', result: notASite },
+    ])
+    expect(merged.map(r => r.site)).toEqual(['localhost', 'nothing'])
+    expect(merged.every(r => r.lines.length === 1)).toBe(true)
+  })
+
+  test('a later line that was counted fills in for an earlier one that was not, and the other way round keeps the number', () => {
+    const failed = at('slow.tld', null, { error: 'not counted: the time limit for one request was reached, send this site again' })
+    const [a] = mergeSiteRows([{ site: 'slow.tld', result: failed }, { site: 'slow.tld/x', result: at('slow.tld', 12) }])
+    expect(a.result.count).toBe(12)
+    expect(a.result.error).toBeUndefined()
+    const [b] = mergeSiteRows([{ site: 'slow.tld', result: at('slow.tld', 12) }, { site: 'slow.tld/x', result: failed }])
+    expect(b.result.count).toBe(12)
+  })
+
+  test('keeps what else a row carries, and does not change the rows it is given', () => {
+    const input = [
+      { site: 'a.tld/1', result: at('a.tld', 1), extra: 'kept' },
+      { site: 'a.tld/2', result: at('a.tld', 1), extra: 'dropped' },
+    ]
+    const merged = mergeSiteRows(input)
+    expect(merged).toHaveLength(1)
+    expect(merged[0].extra).toBe('kept')
+    expect(input.map(r => r.site)).toEqual(['a.tld/1', 'a.tld/2'])
+  })
+
+  test('the CSV has one line for the merged site and lists the pasted lines in its last cell, but only when there is more than one', () => {
+    const csv = siteCountsCsv(mergeSiteRows([
+      { site: 'github.com/a', result: at('github.com', 9) },
+      { site: 'github.com/b', result: at('github.com', 9) },
+      { site: 'quiet.tld', result: at('quiet.tld', 0) },
+    ])).split('\n')
+    expect(csv).toHaveLength(3)
+    expect(csv[1]).toBe('"github.com","github.com",9,9,0,0,"","","github.com/a; github.com/b"')
+    expect(csv[2]).toBe('"quiet.tld","quiet.tld",0,0,0,0,"","",""')
   })
 })
 

@@ -33,9 +33,18 @@ describe('Site Counts page', () => {
 
   test('sorts by a column when its header is clicked, and exports in the order and the content it shows', () => {
     expect(page).toContain('nextSiteSort(')
-    expect(page).toContain('orderSiteRows(rows, sort, ')
+    expect(page).toContain('orderSiteRows(siteRows, sort, ')
     expect(page).toContain('siteCountsCsv(shown)')
     for (const key of ['count', 'host_count', 'subdomain_count', 'subdomains', 'mark']) expect(page).toContain(`sortKey="${key}"`)
+  })
+
+  test('works on one row per site: the table, the badges, the totals and the mark chips all use the merged rows, and the page says how many lines they came from', () => {
+    expect(page).toContain('mergeSiteRows(rows)')
+    expect(page).toContain('markFilterCounts(siteRows.map(markStateOfRow))')
+    expect(page).toContain('siteRows.length.toLocaleString()} counted')
+    expect(page).toContain('pasted lines')
+    expect(page).not.toContain('rows.length.toLocaleString()} counted')
+    expect(page).not.toContain('rows.filter(r => r.result.found)')
   })
 
   test('every sortable number column is on screen from the xl breakpoint, so each can be clicked at a laptop width', () => {
@@ -82,7 +91,7 @@ describe('Site Counts page — the marks', () => {
   })
 
   test('the Mark column sorts by the rank of each row, and the table is the sorted rows narrowed by the chip', () => {
-    expect(page).toContain('orderSiteRows(rows, sort, row => markRank(markStateOfRow(row)))')
+    expect(page).toContain('orderSiteRows(siteRows, sort, row => markRank(markStateOfRow(row)))')
     expect(page).toContain('const shown = ordered.filter(row => matchesMarkFilter(markStateOfRow(row), effectiveFilter))')
     expect(page).toContain('shown.map(row => (')
     expect(page).not.toContain('ordered.map(')
@@ -95,7 +104,7 @@ describe('Site Counts page — the marks', () => {
   })
 
   test('the chips say how many rows are shown of how many, and a chip that matches nothing offers the way back', () => {
-    expect(page).toContain('Showing {shown.length.toLocaleString()} of {rows.length.toLocaleString()}')
+    expect(page).toContain('Showing {shown.length.toLocaleString()} of {siteRows.length.toLocaleString()}')
     expect(page).toContain('No sites with this mark.')
     expect(page).toContain('onClick={() => setMarkFilter("all")}')
   })
