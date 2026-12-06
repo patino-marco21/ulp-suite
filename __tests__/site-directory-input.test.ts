@@ -7,7 +7,7 @@ import {
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-11-21 10:00:00', last_counted_at: '2026-11-21 10:00:00', times_counted: 1,
   count: 30, host_count: 10, subdomain_count: 20, subdomains: 2, top_subdomains: [{ domain: 'app.corp.example', count: 15 }],
-  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, mark: null, ...over,
+  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, mark: null, category: null, ...over,
 })
 
 describe('formatShare', () => {
@@ -31,11 +31,23 @@ describe('breakdownShares', () => {
 
 describe('directoryQueryFromParams / directoryParams', () => {
   test('defaults: no sort, no search, all marks, first page of 200', () => {
-    expect(directoryQueryFromParams(new URLSearchParams())).toEqual({ sort: null, q: '', mark: 'all', host: null, offset: 0, limit: DIRECTORY_PAGE_SIZE })
+    expect(directoryQueryFromParams(new URLSearchParams())).toEqual({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null, offset: 0, limit: DIRECTORY_PAGE_SIZE })
   })
   test('reads a sort and its direction, a search, a mark chip, an exact host, an offset and a smaller limit', () => {
     const q = directoryQueryFromParams(new URLSearchParams('sort=subdomains&dir=asc&q=%20Corp%20&mark=todo&host=corp.example&offset=400&limit=7'))
-    expect(q).toEqual({ sort: { key: 'subdomains', direction: 'asc' }, q: 'Corp', mark: 'todo', host: 'corp.example', offset: 400, limit: 7 })
+    expect(q).toEqual({ sort: { key: 'subdomains', direction: 'asc' }, q: 'Corp', mark: 'todo', rows: 'all', category: 'all', host: 'corp.example', offset: 400, limit: 7 })
+  })
+  test('reads the rows filter and the category filter, and an unknown value of either is All', () => {
+    expect(directoryQueryFromParams(new URLSearchParams('rows=with&category=group:crypto'))).toMatchObject({ rows: 'with', category: 'group:crypto' })
+    expect(directoryQueryFromParams(new URLSearchParams('rows=none&category=wallets'))).toMatchObject({ rows: 'none', category: 'wallets' })
+    expect(directoryQueryFromParams(new URLSearchParams('rows=some&category=nonsense'))).toMatchObject({ rows: 'all', category: 'all' })
+    expect(directoryQueryFromParams(new URLSearchParams(''))).toMatchObject({ rows: 'all', category: 'all' })
+  })
+  test('the query string leaves out a rows filter and a category filter that say All, and what it writes is what it reads', () => {
+    expect(directoryParams({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all' }).toString()).toBe('')
+    const written = directoryParams({ sort: null, q: 'x', mark: 'todo', rows: 'with', category: 'group:not_crypto' })
+    expect(written.toString()).toBe('q=x&mark=todo&rows=with&category=group%3Anot_crypto')
+    expect(directoryQueryFromParams(written)).toMatchObject({ q: 'x', mark: 'todo', rows: 'with', category: 'group:not_crypto' })
   })
   test('refuses what it does not know: an unknown sort is the default, an unknown mark is All, a limit is capped, a negative offset is zero', () => {
     const q = directoryQueryFromParams(new URLSearchParams('sort=drop&mark=maybe&offset=-5&limit=100000'))

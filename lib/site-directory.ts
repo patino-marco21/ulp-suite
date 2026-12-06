@@ -10,6 +10,10 @@
 import { dbGet, dbQuery, dbRun, dbTransaction } from '@/lib/sqlite'
 import { OUT_OF_TIME, type SiteCount, type SiteSort } from '@/lib/site-counts-input'
 import type { MarkFilter, SiteMarkStatus } from '@/lib/site-marks-input'
+import {
+  SITE_CATEGORIES, SITE_CATEGORY_IDS, emptyCategoryCounts, filterCategories, isSiteCategory,
+  type CategoryCounts, type RowsCounts, type SiteCategory,
+} from '@/lib/site-categories-input'
 import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite } from '@/lib/site-directory-input'
 import { refreshState } from '@/lib/site-directory-state'
 
@@ -158,12 +162,13 @@ export interface Row {
   mark_note: string | null
   mark_by: string | null
   mark_at: string | null
+  category: string | null
 }
 
 export const COLUMNS = `d.host, d.first_added_at, d.last_counted_at, d.times_counted, d.row_count, d.host_count, d.subdomain_count, d.subdomains, d.top_subdomains,
   d.counted_at, d.count_error, d.bd_email, d.bd_phone, d.bd_username, d.bd_other, d.bd_at,
-  m.status AS mark_status, m.note AS mark_note, m.updated_by AS mark_by, m.updated_at AS mark_at`
-export const FROM = `FROM site_directory d LEFT JOIN site_marks m ON m.host = d.host`
+  m.status AS mark_status, m.note AS mark_note, m.updated_by AS mark_by, m.updated_at AS mark_at, c.category AS category`
+export const FROM = `FROM site_directory d LEFT JOIN site_marks m ON m.host = d.host LEFT JOIN site_categories c ON c.host = d.host`
 
 function parseTop(json: string | null): Array<{ domain: string; count: number }> {
   if (!json) return []
@@ -195,6 +200,7 @@ export function toSite(r: Row): DirectorySite {
     mark: r.mark_status !== null || r.mark_note !== null
       ? { status: r.mark_status as SiteMarkStatus | null, note: r.mark_note, updated_by: r.mark_by, updated_at: r.mark_at }
       : null,
+    category: isSiteCategory(r.category) ? r.category : null,
   }
 }
 
@@ -233,52 +239,130 @@ function orderBy(sort: SiteSort | null): string {
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, char => `\\${char}`)
 
-const whereOf = (parts: string[]) => (parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '')
+type Facet = 'search' | 'rows' | 'mark' | 'category'
+
+interface Condition {
+  facet: Facet
+  sql: string
+  params: unknown[]
+}
+
+const ALL_CATEGORY_IDS_SQL = SITE_CATEGORY_IDS.map(() => '?').join(',')
+
+/** What a query narrows the list by, one condition per filter that is not "all", tagged with the filter it belongs to. */
+function conditionsOf(query: Pick<DirectoryQuery, 'host' | 'q' | 'rows' | 'mark' | 'category'>): Condition[] {
+  const conditions: Condition[] = []
+  if (query.host !== null) conditions.push({ facet: 'search', sql: 'd.host = ?', params: [query.host] })
+  if (query.q !== '') conditions.push({ facet: 'search', sql: `d.host LIKE ? ESCAPE '\\'`, params: [`%${escapeLike(query.q.toLowerCase())}%`] })
+  if (query.rows === 'with') conditions.push({ facet: 'rows', sql: 'd.row_count > 0', params: [] })
+  else if (query.rows === 'none') conditions.push({ facet: 'rows', sql: 'd.row_count = 0', params: [] })
+  if (query.mark === 'none') conditions.push({ facet: 'mark', sql: 'm.status IS NULL', params: [] })
+  else if (query.mark !== 'all') conditions.push({ facet: 'mark', sql: 'm.status = ?', params: [query.mark] })
+  if (query.category === 'none') {
+    // a stored value that is no longer in the list reads as no category
+    conditions.push({ facet: 'category', sql: `(c.category IS NULL OR c.category NOT IN (${ALL_CATEGORY_IDS_SQL}))`, params: [...SITE_CATEGORY_IDS] })
+  } else {
+    const wanted = filterCategories(query.category)
+    if (wanted) conditions.push({ facet: 'category', sql: `c.category IN (${wanted.map(() => '?').join(',')})`, params: wanted })
+  }
+  return conditions
+}
+
+/** The WHERE of the conditions, leaving out the filter named in `without` (what a chip of that filter counts against). */
+function whereOf(conditions: Condition[], without?: Facet): { sql: string; params: unknown[] } {
+  const kept = conditions.filter(c => c.facet !== without)
+  return { sql: kept.length > 0 ? `WHERE ${kept.map(c => c.sql).join(' AND ')}` : '', params: kept.flatMap(c => c.params) }
+}
+
+const countsBy = (rows: Array<{ s: string; n: number }>): Map<string, number> => new Map(rows.map(r => [r.s, r.n]))
+
+/** The number each category chip shows, from the rows grouped by stored category ('none' for no category or one no longer in the list). */
+function categoryCountsOf(rows: Array<{ s: string; n: number }>): CategoryCounts {
+  const counts = emptyCategoryCounts()
+  for (const { s, n } of rows) {
+    counts.all += n
+    if (isSiteCategory(s)) {
+      counts[s] += n
+      counts[SITE_CATEGORIES.find(c => c.id === s)!.group === 'crypto' ? 'group:crypto' : 'group:not_crypto'] += n
+    } else {
+      counts.none += n
+    }
+  }
+  return counts
+}
 
 /**
- * One page of the directory: sorted, searched and narrowed by mark chip in SQLite, `limit` sites from `offset`. The first page also carries the total of
- * what matches and the number each chip shows for the current search. LIMIT/OFFSET, not a keyset cursor: the whole directory sorts in milliseconds
- * (171 ms at offset 99,800 of 100,000 sites), and the page ignores a host it already shows, so a site added between two pages cannot appear twice.
+ * One page of the directory: sorted, searched and narrowed by rows, mark and category in SQLite, `limit` sites from `offset`. The first page also carries
+ * the total of what matches and the number each chip shows: a chip counts the sites that match every OTHER filter, so choosing it gives the number it
+ * showed. LIMIT/OFFSET, not a keyset cursor: the whole directory sorts in milliseconds (171 ms at offset 99,800 of 100,000 sites), and the page ignores a
+ * host it already shows, so a site added between two pages cannot appear twice.
  */
 export function listSites(query: DirectoryQuery): DirectoryListing {
   seedFromMarks()
-  const search: string[] = []
-  const searchParams: unknown[] = []
-  if (query.host !== null) {
-    search.push('d.host = ?')
-    searchParams.push(query.host)
-  }
-  if (query.q !== '') {
-    search.push(`d.host LIKE ? ESCAPE '\\'`)
-    searchParams.push(`%${escapeLike(query.q.toLowerCase())}%`)
-  }
-  const where = [...search]
-  const params = [...searchParams]
-  if (query.mark === 'none') {
-    where.push('m.status IS NULL')
-  } else if (query.mark !== 'all') {
-    where.push('m.status = ?')
-    params.push(query.mark)
-  }
+  const conditions = conditionsOf(query)
+  const where = whereOf(conditions)
 
   const rows = dbQuery(
-    `SELECT ${COLUMNS} ${FROM} ${whereOf(where)} ORDER BY ${orderBy(query.sort)} LIMIT ? OFFSET ?`,
-    [...params, query.limit + 1, query.offset],
+    `SELECT ${COLUMNS} ${FROM} ${where.sql} ORDER BY ${orderBy(query.sort)} LIMIT ? OFFSET ?`,
+    [...where.params, query.limit + 1, query.offset],
   ) as Row[]
   const sites = rows.slice(0, query.limit).map(toSite)
 
   let total: number | null = null
   let marks: Record<MarkFilter, number> | null = null
+  let categories: CategoryCounts | null = null
+  let rowsCounts: RowsCounts | null = null
   if (query.offset === 0) {
-    const chips = dbQuery(`SELECT COALESCE(m.status, 'none') AS s, count(*) AS n ${FROM} ${whereOf(search)} GROUP BY s`, searchParams) as Array<{ s: string; n: number }>
+    const forMarks = whereOf(conditions, 'mark')
+    const markRows = dbQuery(`SELECT COALESCE(m.status, 'none') AS s, count(*) AS n ${FROM} ${forMarks.sql} GROUP BY s`, forMarks.params) as Array<{ s: string; n: number }>
     marks = { all: 0, done: 0, skip: 0, todo: 0, none: 0 }
-    for (const chip of chips) {
+    for (const chip of markRows) {
       if (chip.s in marks) marks[chip.s as MarkFilter] = chip.n
       marks.all += chip.n
     }
-    total = marks[query.mark]
+
+    const forCategories = whereOf(conditions, 'category')
+    categories = categoryCountsOf(dbQuery(`SELECT COALESCE(c.category, 'none') AS s, count(*) AS n ${FROM} ${forCategories.sql} GROUP BY s`, forCategories.params) as Array<{ s: string; n: number }>)
+
+    const forRows = whereOf(conditions, 'rows')
+    const byRows = countsBy(dbQuery(
+      `SELECT CASE WHEN d.row_count > 0 THEN 'with' WHEN d.row_count = 0 THEN 'none' ELSE 'unknown' END AS s, count(*) AS n ${FROM} ${forRows.sql} GROUP BY s`,
+      forRows.params,
+    ) as Array<{ s: string; n: number }>)
+    rowsCounts = { with: byRows.get('with') ?? 0, none: byRows.get('none') ?? 0, all: 0 }
+    rowsCounts.all = rowsCounts.with + rowsCounts.none + (byRows.get('unknown') ?? 0)
+
+    total = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n
   }
-  return { sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, refreshed_at: refreshState.lastRefreshedAt }
+  return {
+    sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, categories, rows_counts: rowsCounts,
+    refreshed_at: refreshState.lastRefreshedAt,
+  }
+}
+
+/**
+ * Sets (or, with null, clears) the category of every site a query matches, in one transaction, and returns how many sites that was. The sites are the
+ * ones the query's filters match, so the page's "set a category for these" is exactly the list it shows.
+ */
+export function setCategoryForQuery(query: DirectoryQuery, category: SiteCategory | null, by: string | null, expect: number): { changed: number } | { mismatch: number } {
+  const where = whereOf(conditionsOf(query))
+  return dbTransaction(() => {
+    const matched = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n
+    if (matched !== expect) return { mismatch: matched }
+    if (matched === 0) return { changed: 0 }
+    if (category === null) {
+      dbRun(`DELETE FROM site_categories WHERE host IN (SELECT d.host ${FROM} ${where.sql})`, where.params)
+    } else {
+      // a WHERE is always there (even if it says nothing): SQLite reads "INSERT ... SELECT ... ON CONFLICT" without one as ambiguous
+      dbRun(
+        `INSERT INTO site_categories (host, category, source, updated_by, updated_at)
+         SELECT d.host, ?, 'manual', ?, datetime('now') ${FROM} ${where.sql || 'WHERE 1'}
+         ON CONFLICT(host) DO UPDATE SET category = excluded.category, source = 'manual', updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [category, by, ...where.params],
+      )
+    }
+    return { changed: matched }
+  })
 }
 
 // ── The answers of the routes ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -299,6 +383,38 @@ export function answerDirectoryList(sp: URLSearchParams): DirectoryReply {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * POST /api/lookup/categories: `{ category, query: { q, rows, mark, category }, expect }` puts every site the query matches in a category (null takes it
+ * off). `expect` is the number of sites the person was shown and agreed to: a list that changed since answers 409 and changes nothing. The query must
+ * narrow the list by a search, a mark or a category, so one stray request cannot sort the whole directory.
+ */
+export function answerCategoryBulk(rawBody: unknown, by: string | null): DirectoryReply {
+  const refused = (error: string, status = 400): DirectoryReply => ({ status, json: { success: false, error } })
+  if (!isObject(rawBody)) return refused('Body must be a JSON object')
+  const category = rawBody.category
+  if (category !== null && !isSiteCategory(category)) return refused('"category" must be one of the categories, or null to take it off')
+  const expect = rawBody.expect
+  if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
+  const asked = isObject(rawBody.query) ? rawBody.query : {}
+  const params = new URLSearchParams()
+  for (const key of ['q', 'rows', 'mark', 'category']) {
+    const value = asked[key]
+    if (typeof value === 'string') params.set(key, value)
+  }
+  const query = directoryQueryFromParams(params)
+  if (query.q === '' && query.mark === 'all' && query.category === 'all') return refused('Narrow the list by a search, a mark or a category first')
+  try {
+    const outcome = setCategoryForQuery(query, category, by, expect)
+    if ('mismatch' in outcome) {
+      return refused(`The list changed: ${outcome.mismatch.toLocaleString('en-US')} sites match now, not ${expect.toLocaleString('en-US')}. Nothing was changed.`, 409)
+    }
+    return { status: 200, json: { success: true, changed: outcome.changed, category } }
+  } catch (error) {
+    console.error('site category bulk error:', error)
+    return { status: 500, json: { success: false, error: 'Saving the categories failed' } }
+  }
+}
 
 /** DELETE /api/lookup/directory: `{ host }` takes a site out of the directory (it comes back, with its history reset, if it is counted again). */
 export function answerDirectoryRemove(rawBody: unknown): DirectoryReply {

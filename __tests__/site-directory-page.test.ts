@@ -77,7 +77,7 @@ describe('the Site Directory page — one endless list', () => {
 
   test('a sort, a chip and the typed search (after a pause) replace the list and scroll back to the top', () => {
     expect(page).toContain('nextSiteSort(')
-    expect(page).toContain('}, [sort, applied, markFilter, marksStore])')
+    expect(page).toContain('}, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore])')
     expect(page).toContain('setTimeout(() => setApplied(search.trim()), 300)')
     expect(load).toContain('scrollListToTop(listBoxRef.current)')
     // the document scrolls in this layout, not the list's box: found only by driving the page (a sort while far down fetched every page again)
