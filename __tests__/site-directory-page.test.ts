@@ -112,12 +112,14 @@ describe('the Site Directory page — one endless list', () => {
 })
 
 describe('the row and its detail', () => {
-  test('SiteRow takes an optional detail that opens every row; Site Counts passes none', () => {
+  test('SiteRow takes an optional detail that opens every row; Site Counts passes a body and onOpen for a site with rows, and no cell', () => {
     expect(row).toContain('export interface SiteRowDetail')
     expect(row).toContain('const expandable = detail !== undefined || (result.count ?? 0) > 0')
     expect(row).toContain('detail?.onOpen?.()')
     expect(row).toContain('{detail?.body}')
-    expect(countsPage).not.toContain('detail=')
+    expect(countsPage).toContain('detail={(row.result.count ?? 0) > 0 ? {')
+    expect(countsPage).not.toContain('cell:')
+    expect(row).toContain('detail?.cell !== undefined')
   })
 
   test('the detail shows the split with its counts and shares, a stale note, Try again, Recount and a Remove that asks through the dialog of the page', () => {
