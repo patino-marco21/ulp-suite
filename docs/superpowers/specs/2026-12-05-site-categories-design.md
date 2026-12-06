@@ -64,3 +64,16 @@ The first page was judged unacceptable by the owner, and on the page itself it w
 - **A bug no test saw:** the category button did not pass its ref and click on to the `<button>`, so the menu never opened. A test now checks the trigger's props land on the button.
 
 Routes: `POST /api/lookup/categories` takes `{ category, hosts }` as well as `{ category, query, expect }`; `DELETE /api/lookup/directory` takes `{ host }`, `{ hosts }` or `{ query, expect }`. A list is at most 2,000 hosts; a query must narrow the list (the rows filter counts), so one request is never "everything"; `expect` answers 409 and changes nothing if the list is not the number shown. "No rows" + select all + Remove is the way to clear the sites with nothing in them.
+
+## Polish pass (2026-12-05, night)
+
+The page was looked at again at 1280, 1366 and 1440 px, dark and light, with a real browser, and fixed where it was rough:
+
+- **The narrowest laptop (1280 px) cut the site names to about 12 characters.** The list down the left is 240 px (was 288) with 13 px entries, the columns are narrower (category 12 rem, mark 6.5 rem, rows 6 rem), and eight category labels are shorter so none is over 22 characters: Tools, data & tax / Payments & on-ramps / Faucets & airdrops / News & forums / Email & big tech / Cloud storage / Banks & payments / Social & media. The ids are unchanged, so nothing stored changes. The site name now has about 220 px.
+- **The opened row was a long stack of 10 px text.** It is now: the note of the mark; one header line (the rows, where they are, when they were counted, Recount); the subdomains and the paths side by side; the split across the width, its legend on one line per part; then the history and Remove, quiet until pointed at. Refresh for the paths sits at the end of its heading. Nothing is under 11 px.
+- **Selection looked like danger** (a red tint and a red border, the brand colour). It is a neutral grey tint now; red is left for Remove.
+- **The loading state is a skeleton** of rows in the list's own grid, so the page does not jump when the rows arrive.
+- **The header is one short line** with the status on its right; what the tick boxes are for is in the bar above the list.
+- **Undo** after a move of named sites (one, or a ticked selection): the message stays 10 s and puts each site back in the category it had (one request for each old category). A move of every site a list holds has no Undo (the previous categories are not known to the page).
+- **The move menu shows both groups side by side**, so every category is in view and nothing scrolls.
+- **Esc clears the selection** (not while a menu or dialog has the key, nor while typing).

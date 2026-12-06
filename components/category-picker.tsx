@@ -37,24 +37,27 @@ interface CategoryMenuProps {
  * at the foot, which takes the category off.
  */
 export function CategoryMenu({ value, onPick, title }: CategoryMenuProps) {
-  const item = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+  const item = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
   return (
     <>
       <p className="border-b px-3 py-2 text-xs font-medium">{title}</p>
-      <div className="max-h-[min(26rem,60vh)] overflow-y-auto py-1" role="menu">
-        {SITE_CATEGORY_GROUPS.map(group => (
-          <div key={group.id} role="group" aria-label={group.label}>
-            <p className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-wider text-muted-foreground">{group.label}</p>
-            {SITE_CATEGORIES.filter(c => c.group === group.id).map(c => (
-              <button key={c.id} type="button" role="menuitemradio" aria-checked={value === c.id} onClick={() => onPick(c.id)} className={item}>
-                <CategoryDot category={c.id} />
-                <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                {value === c.id && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />}
-              </button>
-            ))}
-          </div>
-        ))}
-        <div className="mt-1 border-t pt-1">
+      <div className="max-h-[min(32rem,75vh)] overflow-y-auto p-1.5" role="menu">
+        {/* the two groups side by side: every category is in view at once, with nothing to scroll to */}
+        <div className="grid grid-cols-2 gap-x-3">
+          {SITE_CATEGORY_GROUPS.map(group => (
+            <div key={group.id} role="group" aria-label={group.label} className="min-w-0">
+              <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{group.label}</p>
+              {SITE_CATEGORIES.filter(c => c.group === group.id).map(c => (
+                <button key={c.id} type="button" role="menuitemradio" aria-checked={value === c.id} onClick={() => onPick(c.id)} className={item}>
+                  <CategoryDot category={c.id} />
+                  <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                  {value === c.id && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1.5 border-t pt-1.5">
           <button type="button" role="menuitemradio" aria-checked={value === null} onClick={() => onPick(null)} className={item}>
             <CategoryDot category={null} />
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{NO_CATEGORY_LABEL} (take the category off)</span>
@@ -78,7 +81,7 @@ export function CategoryPicker({ value, onPick, children, title, align = "start"
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-72 p-0" onClick={event => event.stopPropagation()}>
+      <PopoverContent align={align} className="w-[27rem] p-0" onClick={event => event.stopPropagation()}>
         <CategoryMenu
           value={value}
           title={title}

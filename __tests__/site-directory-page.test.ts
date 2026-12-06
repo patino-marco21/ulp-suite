@@ -134,11 +134,12 @@ describe('the row and its detail', () => {
 })
 
 describe('the note of a mark in an opened row', () => {
-  test('the shared row body shows it (the whole note, first), so the Directory\'s own detail does not repeat it', () => {
+  test('the opened row of the Directory shows it first, whole, once (the Site Counts row keeps its own body, which shows it the same way)', () => {
     expect(row).toContain('<SiteRowBody result={result} mark={mark} lines={lines} extra={detail?.body} />')
-    expect(readFileSync(join(root, 'components/site-directory-row.tsx'), 'utf8')).toContain('<SiteRowBody result={result} mark={mark} extra={detail} />')
-    expect(detail).not.toContain('mark?.note')
-    expect(detail).not.toContain('Note: ')
+    expect(detail).toContain('{mark?.note && (')
+    expect(detail.indexOf('mark?.note')).toBeLessThan(detail.indexOf('Subdomains with the most rows'))
+    expect(detail).toContain('whitespace-pre-wrap')
+    expect(readFileSync(join(root, 'components/site-directory-row.tsx'), 'utf8')).not.toContain('SiteRowBody')
   })
 
   test('its times read inside a sentence ("counted just now"), from the one shared helper', () => {

@@ -2,7 +2,7 @@
 export const dynamic = "force-dynamic"
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { AlertTriangle, Library, Loader2 } from "lucide-react"
+import { AlertTriangle, Library } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/useAuth"
@@ -14,6 +14,8 @@ import { ListFooterLine } from "@/components/list-footer-line"
 import { DIRECTORY_GRID, SiteDirectoryRow } from "@/components/site-directory-row"
 import { IDLE_UI, SiteDirectoryDetail, type RowUi } from "@/components/site-directory-detail"
 import { SortHeader } from "@/components/site-sort-header"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToastAction } from "@/components/ui/toast"
 import { LOAD_AHEAD_PX, listFooter, scrollParentOf, shouldAutoLoad } from "@/lib/credential-pages"
 import { nextSiteSort, type SiteSort, type SiteSortKey } from "@/lib/site-counts-input"
 import {
@@ -32,6 +34,8 @@ const ZERO_ROWS: RowsCounts = { with: 0, none: 0, all: 0 }
  * The app's own bar (65 px) stays at the top of every page: what sticks to the top of this page sticks just under it. The bar above the list is 56 px, so the
  * column headings stick under that.
  */
+/** How long the message after a move stays, with Undo on it: long enough to read it and reach for the button. */
+const UNDO_SECONDS = 10
 const APP_BAR = "top-[65px]"
 const UNDER_LIST_BAR = "top-[121px]"
 
@@ -90,13 +94,14 @@ const DirectoryRowItem = memo(function DirectoryRowItem({
   const detail = useMemo(() => (
     <SiteDirectoryDetail
       site={site}
+      mark={mark}
       ui={ui}
       onBreakdown={() => onBreakdown(site.host)}
       onPaths={() => onPaths(site.host)}
       onRecount={() => onRecount(site.host)}
       onRemove={() => onRemove(site.host)}
     />
-  ), [site, ui, onBreakdown, onPaths, onRecount, onRemove])
+  ), [site, mark, ui, onBreakdown, onPaths, onRecount, onRemove])
   return (
     <SiteDirectoryRow
       site={site}
@@ -330,8 +335,30 @@ export default function SiteDirectoryPage() {
     void marksStore.change(host, patch).then(() => refreshChipsRef.current())
   }, [marksStore])
 
+  // Puts sites back in the categories they were in (what Undo does after a move of sites that were named): the sites are grouped by their old category, one
+  // request for each.
+  const undoMoves = useCallback(async (before: Array<[string, SiteCategory | null]>) => {
+    const groups = new Map<SiteCategory | null, string[]>()
+    for (const [host, category] of before) groups.set(category, [...(groups.get(category) ?? []), host])
+    try {
+      for (const [category, hosts] of groups) {
+        const json = await getJson<unknown>("/api/lookup/categories", sendJson("POST", { category, hosts }))
+        if (!json.success) throw new Error(json.error || "The move was not undone")
+      }
+      const back = new Map(before)
+      setRows(prev => prev.map(s => (back.has(s.host) ? { ...s, category: back.get(s.host) ?? null } : s)))
+      void refreshChipsRef.current()
+      toast({ title: "Undone", description: `${sitesWord(before.length)} back in ${before.length === 1 ? "its" : "their"} old ${before.length === 1 ? "category" : "categories"}.` })
+    } catch (err) {
+      toast({ title: "The move was not undone", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    }
+  }, [toast])
+  const undoAction = useCallback((before: Array<[string, SiteCategory | null]>) => (
+    <ToastAction altText="Undo the move" onClick={() => void undoMoves(before)}>Undo</ToastAction>
+  ), [undoMoves])
+
   // A category changes the row on screen and the chips, and nothing else: the row stays where it is until the list is next loaded. A failed save puts the
-  // old category back.
+  // old category back. The message after it offers Undo.
   const onCategoryChange = useCallback(async (host: string, category: SiteCategory | null) => {
     const before = rowsRef.current.find(s => s.host === host)?.category ?? null
     if (before === category) return
@@ -340,13 +367,18 @@ export default function SiteDirectoryPage() {
     try {
       const json = await getJson<unknown>("/api/lookup/categories", sendJson("PUT", { host, category }))
       if (!json.success) throw new Error(json.error || "The category was not saved")
-      toast({ title: category === null ? "Category taken off" : "Moved", description: category === null ? `${host} is not sorted yet.` : `${host} is in “${categoryLabel(category)}”.` })
+      toast({
+        title: category === null ? "Category taken off" : "Moved",
+        description: category === null ? `${host} is not sorted yet.` : `${host} is in “${categoryLabel(category)}”.`,
+        action: undoAction([[host, before]]),
+        duration: UNDO_SECONDS * 1000,
+      })
       void refreshChipsRef.current()
     } catch (err) {
       show(before)
       toast({ title: "The category was not saved", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
     }
-  }, [toast])
+  }, [toast, undoAction])
 
   // ── The selection ──
   const allLoadedSelected = rows.length > 0 && rows.every(s => selected.has(s.host))
@@ -376,6 +408,19 @@ export default function SiteDirectoryPage() {
     lastTickedRef.current = index >= 0 ? index : null
   }, [])
 
+  // Esc clears the selection, unless a menu or a dialog has it (they close on Esc themselves) or the person is typing.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || pendingRemove !== null || (selected.size === 0 && !allMatching)) return
+      const target = event.target as HTMLElement | null
+      const typing = target !== null && (target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "checkbox"))
+      if (typing || document.querySelector("[data-radix-popper-content-wrapper]")) return
+      clearSelection()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [selected, allMatching, pendingRemove, clearSelection])
+
   const toggleAllLoaded = () => {
     setAllMatching(false)
     lastTickedRef.current = null
@@ -388,6 +433,8 @@ export default function SiteDirectoryPage() {
     if (selectionCount === 0 || bulkBusy) return
     setBulkBusy(true)
     const hosts = Array.from(selected)
+    // what each site was in, for Undo (not known when the whole list is the target: the server moves it)
+    const before = hosts.map((host): [string, SiteCategory | null] => [host, rowsRef.current.find(s => s.host === host)?.category ?? null])
     try {
       const body = allMatching ? { category, query: listQuery, expect: total } : { category, hosts }
       const json = await getJson<{ changed?: number }>("/api/lookup/categories", sendJson("POST", body))
@@ -396,6 +443,7 @@ export default function SiteDirectoryPage() {
       toast({
         title: category === null ? "Category taken off" : "Sites moved",
         description: category === null ? `${sitesWord(changed)} not sorted yet.` : `${sitesWord(changed)} moved to “${categoryLabel(category)}”.`,
+        ...(allMatching ? {} : { action: undoAction(before), duration: UNDO_SECONDS * 1000 }),
       })
       if (allMatching) {
         await load()
@@ -410,7 +458,7 @@ export default function SiteDirectoryPage() {
     } finally {
       setBulkBusy(false)
     }
-  }, [selectionCount, bulkBusy, selected, allMatching, listQuery, total, load, clearSelection, toast])
+  }, [selectionCount, bulkBusy, selected, allMatching, listQuery, total, load, clearSelection, toast, undoAction])
 
   // Removing always asks first: the dialog names the site, or the number of sites.
   const requestRemove = useCallback((host: string) => setPendingRemove({ hosts: [host], matching: false }), [])
@@ -530,9 +578,7 @@ export default function SiteDirectoryPage() {
             <Library className="h-5 w-5 text-primary" />
             Site Directory
           </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Every site you have counted, sorted into categories. Tick sites to move them to another category or remove them; open one for its count and logins.
-          </p>
+          <p className="mt-0.5 text-sm text-muted-foreground">Every site you have counted, sorted into categories.</p>
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
           {status && <span>{statusLine(status)}</span>}
@@ -557,7 +603,7 @@ export default function SiteDirectoryPage() {
       />
 
       <div className="flex flex-1 items-start">
-        <aside className={`sticky ${APP_BAR} max-h-[calc(100vh-65px)] w-72 shrink-0 self-start overflow-y-auto border-r p-3`}>
+        <aside className={`sticky ${APP_BAR} max-h-[calc(100vh-65px)] w-60 shrink-0 self-start overflow-y-auto border-r p-3`}>
           <CategoryRail category={categoryFilter} counts={categoryCounts} disabled={categoryChips === null} onChange={setCategoryFilter} />
         </aside>
 
@@ -586,8 +632,19 @@ export default function SiteDirectoryPage() {
           )}
 
           {loading && rows.length === 0 && !loadError && (
-            <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted-foreground" role="status">
-              <Loader2 className="h-4 w-4 animate-spin" />Loading the directory…
+            <div role="status" aria-busy="true">
+              <span className="sr-only">Loading the directory…</span>
+              {Array.from({ length: 9 }, (_, i) => (
+                <div key={i} aria-hidden className={`${DIRECTORY_GRID} border-b px-3 py-3.5`}>
+                  <Skeleton className="h-4 w-4" />
+                  <Skeleton className="h-4" style={{ width: `${40 + ((i * 37) % 45)}%` }} />
+                  <Skeleton className="h-7 w-40" />
+                  <Skeleton className="h-4 w-16" />
+                  <Skeleton className="ml-auto h-4 w-16" />
+                  <span />
+                  <span />
+                </div>
+              ))}
             </div>
           )}
 
@@ -602,7 +659,7 @@ export default function SiteDirectoryPage() {
 
           {rows.length > 0 && (
             <>
-              <div className={`${DIRECTORY_GRID} sticky ${UNDER_LIST_BAR} z-10 border-b bg-background px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground`}>
+              <div className={`${DIRECTORY_GRID} sticky ${UNDER_LIST_BAR} z-10 border-b bg-background px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground`}>
                 <input
                   type="checkbox"
                   checked={allLoadedSelected}

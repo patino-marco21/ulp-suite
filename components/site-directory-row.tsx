@@ -3,7 +3,7 @@
 import { memo, useState, type ReactNode } from "react"
 import { AlertTriangle, ChevronDown, ChevronUp, MessageSquare, Trash2 } from "lucide-react"
 import { CategoryPicker, CategoryPillButton } from "@/components/category-picker"
-import { fmt, SiteRowBody } from "@/components/site-count-row"
+import { fmt } from "@/components/site-count-row"
 import { SiteLink } from "@/components/site-link"
 import { SiteMarkCell, STATUS_STYLE } from "@/components/site-mark-cell"
 import { directoryResult, type DirectorySite } from "@/lib/site-directory-input"
@@ -12,10 +12,10 @@ import type { SiteCategory } from "@/lib/site-categories-input"
 
 /**
  * The columns of the list, one string for the header and every row so they line up: select, site, category, mark, rows, remove, open. They fit a laptop
- * window with the app's own menu and the category list beside them (about 800 px for the list at 1366 wide). The three subdomain numbers and the split are in
+ * window with the app's own menu and the category list beside them (about 760 px for the list at 1280 wide, which leaves the site name about 220 px). The three subdomain numbers and the split are in
  * the opened row, and every sort of them is in the Sort menu above the list.
  */
-export const DIRECTORY_GRID = "grid grid-cols-[1.25rem_minmax(0,1fr)_14rem_7rem_6.5rem_2rem_1.25rem] items-center gap-3"
+export const DIRECTORY_GRID = "grid grid-cols-[1.25rem_minmax(0,1fr)_12rem_6.5rem_6rem_2rem_1.25rem] items-center gap-3"
 
 interface SiteDirectoryRowProps {
   site: DirectorySite
@@ -26,7 +26,7 @@ interface SiteDirectoryRowProps {
   onCategoryChange: (host: string, category: SiteCategory | null) => void
   onRemove: (host: string) => void
   onOpen: (host: string) => void
-  /** What an opened row adds under the numbers (the split, the dates, Recount). */
+  /** What an opened row shows: the whole of it (the numbers, the subdomains, the paths, the split, the history and the actions). */
   detail: ReactNode
 }
 
@@ -46,7 +46,7 @@ export const SiteDirectoryRow = memo(function SiteDirectoryRow({
     setOpen(o => !o)
   }
   return (
-    <div className={`group/row relative border-b transition-colors ${selected ? "bg-primary/5" : "hover:bg-muted/30"}`}>
+    <div className={`group/row relative border-b transition-colors ${selected ? "bg-muted/70" : "hover:bg-muted/30"}`}>
       {mark?.status && <span aria-hidden className={`absolute inset-y-0 left-0 w-0.5 ${STATUS_STYLE[mark.status].edge}`} />}
       <div className={`${DIRECTORY_GRID} cursor-pointer px-3 py-2.5`} onClick={toggle}>
         <input
@@ -120,9 +120,7 @@ export const SiteDirectoryRow = memo(function SiteDirectoryRow({
       </div>
 
       {open && (
-        <div className="space-y-2 border-t bg-muted/20 px-4 py-3 pl-11">
-          <SiteRowBody result={result} mark={mark} extra={detail} />
-        </div>
+        <div className="border-t bg-muted/20 py-4 pl-11 pr-5">{detail}</div>
       )}
     </div>
   )

@@ -72,8 +72,8 @@ export function DirectorySelectionBar({
           <span className="hidden text-xs xl:inline">Tick sites to move them to another category or remove them.</span>
         </div>
       ) : (
-        <div className="flex h-full items-center gap-2 rounded-lg border border-primary/40 bg-card px-3 shadow-sm">
-          <span className="text-sm font-medium tabular-nums">{count.toLocaleString()} selected</span>
+        <div className="flex h-full items-center gap-2 rounded-lg border bg-card px-3 shadow-md">
+          <span className="text-sm font-semibold tabular-nums">{count.toLocaleString()} selected</span>
           <CategoryPicker value={undefined} title={`Move ${sitesWord(count)} to`} onPick={onMove}>
             <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={busy}>
               <FolderInput className="h-4 w-4" aria-hidden />Move to category<ChevronDown className="h-3.5 w-3.5" aria-hidden />
@@ -92,7 +92,7 @@ export function DirectorySelectionBar({
           )}
           {matching && total !== null && <span className="ml-2 text-xs text-muted-foreground">All {total.toLocaleString()} that match, loaded or not.</span>}
           <span className="flex-1" />
-          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" disabled={busy} onClick={onClear}>Clear selection</Button>
+          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" title="Clear the selection (Esc)" disabled={busy} onClick={onClear}>Clear selection</Button>
         </div>
       )}
     </div>
