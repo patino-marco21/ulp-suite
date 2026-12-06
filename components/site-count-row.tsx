@@ -100,7 +100,12 @@ export function SiteRowBody({ result, mark, lines, extra }: SiteRowBodyProps) {
         <div>
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Pasted as ({lines.length.toLocaleString()} lines)</p>
           <ul className="max-h-48 overflow-auto text-xs font-mono">
-            {lines.map(line => <li key={line} className="truncate py-0.5" title={line}>{line}</li>)}
+            {lines.map(line => (
+              <li key={line} className="flex items-center gap-1 py-0.5">
+                <span className="truncate" title={line}>{line}</span>
+                <SiteLink address={line} />
+              </li>
+            ))}
           </ul>
         </div>
       )}

@@ -43,6 +43,7 @@ import {
 } from "@/components/imported-window-filter"
 import { SEARCH_SCOPE_OPTIONS, SEARCH_SCOPE_PLACEHOLDERS, SEARCH_SCOPE_TITLE, type SearchScope } from '@/lib/search-scope'
 import { readCountedStream } from '@/lib/export-stream-client'
+import { SiteLink } from '@/components/site-link'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -690,8 +691,11 @@ const CredentialRow = memo(function CredentialRow({ cred, selected, onOpen, onCo
       className={`border-b hover:bg-muted/40 group cursor-pointer transition-colors ${selected ? 'bg-primary/5 border-l-2 border-l-primary' : ''}`}
       onClick={() => onOpen(cred)}
     >
-      <td className="max-w-xs truncate px-4 py-2 font-mono text-xs text-muted-foreground" title={cred.url}>
-        {cred.url}
+      <td className="max-w-xs px-4 py-2">
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate font-mono text-xs text-muted-foreground" title={cred.url}>{cred.url}</span>
+          <SiteLink address={cred.url} />
+        </span>
       </td>
       <td className="max-w-xs truncate px-4 py-2 font-mono text-xs" title={cred.email}>
         {cred.email}
@@ -700,13 +704,16 @@ const CredentialRow = memo(function CredentialRow({ cred, selected, onOpen, onCo
         {cred.password}
       </td>
       <td className="px-4 py-2">
-        <Badge
-          variant="outline"
-          className="text-xs font-normal max-w-[8rem] truncate block"
-          title={cred.breach_name ? `${cred.domain} · ${cred.breach_name}` : cred.domain}
-        >
-          {cred.domain}
-        </Badge>
+        <span className="flex items-center gap-1">
+          <Badge
+            variant="outline"
+            className="text-xs font-normal max-w-[8rem] truncate block"
+            title={cred.breach_name ? `${cred.domain} · ${cred.breach_name}` : cred.domain}
+          >
+            {cred.domain}
+          </Badge>
+          <SiteLink host={cred.domain} />
+        </span>
       </td>
       <td className="px-4 py-2">
         {cred.country_tier ? (
