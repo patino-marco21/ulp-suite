@@ -39,6 +39,8 @@ export const COLS = {
 export interface SiteRowDetail {
   body: ReactNode
   cell?: ReactNode
+  /** The site's category, under its name (a pill that is also its menu). */
+  category?: ReactNode
   onOpen?: () => void
 }
 
@@ -152,6 +154,7 @@ export function SiteRow({ row, mark, availability, onMarkChange, detail }: SiteR
               counted as {result.searched_as}
             </span>
           )}
+          {detail?.category}
           {mark?.note && (
             <span className="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
               <MessageSquare className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />

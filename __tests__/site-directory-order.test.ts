@@ -65,7 +65,7 @@ describe.each([1, 2, 3])('listSites order, seed %i', seed => {
     const byHost = [...rows].sort((a, b) => (a.host < b.host ? -1 : 1)).map(f => ({ f, result: toResult(f) }))
     // the directory's default order is "most rows first, the sites with no number last": the page's explicit sort by rows
     const oracle = orderSiteRows(byHost, sort ?? { key: 'count', direction: 'desc' }, row => markRank(row.f.mark)).map(r => r.f.host)
-    expect(walk({ sort, q: '', mark: 'all', host: null }, 7)).toEqual(oracle)
+    expect(walk({ sort, q: '', mark: 'all', rows: 'all', category: 'all', host: null }, 7)).toEqual(oracle)
   })
 })
 
@@ -75,25 +75,25 @@ describe('listSites paging', () => {
 
   test('every site comes once, whatever the page size', () => {
     for (const size of [1, 7, 20, 45, 200]) {
-      const hosts = walk({ sort: null, q: '', mark: 'all', host: null }, size)
+      const hosts = walk({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null }, size)
       expect(hosts).toHaveLength(45)
       expect(new Set(hosts).size).toBe(45)
     }
   })
 
   test('the first page carries the total and the chips, the later ones do not, and the next offset ends with null', () => {
-    const first = listSites({ sort: null, q: '', mark: 'all', host: null, offset: 0, limit: 10 })
+    const first = listSites({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null, offset: 0, limit: 10 })
     expect(first.total).toBe(45)
     expect(first.marks).not.toBeNull()
     expect(first.next_offset).toBe(10)
-    const later = listSites({ sort: null, q: '', mark: 'all', host: null, offset: 10, limit: 10 })
+    const later = listSites({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null, offset: 10, limit: 10 })
     expect(later.total).toBeNull()
     expect(later.marks).toBeNull()
-    expect(listSites({ sort: null, q: '', mark: 'all', host: null, offset: 40, limit: 10 }).next_offset).toBeNull()
+    expect(listSites({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null, offset: 40, limit: 10 }).next_offset).toBeNull()
   })
 
   test('a page past the end is empty and ends', () => {
-    expect(listSites({ sort: null, q: '', mark: 'all', host: null, offset: 500, limit: 10 })).toMatchObject({ sites: [], next_offset: null })
+    expect(listSites({ sort: null, q: '', mark: 'all', rows: 'all', category: 'all', host: null, offset: 500, limit: 10 })).toMatchObject({ sites: [], next_offset: null })
   })
 })
 
@@ -111,7 +111,7 @@ describe('listSites search and chips', () => {
     add('100%.example', 2)
     dbRun(`INSERT INTO site_marks (host, note) VALUES ('other.example', 'note only')`)
   })
-  const base = { sort: null, mark: 'all', host: null, offset: 0, limit: 50 } as const
+  const base = { sort: null, mark: 'all', rows: 'all', category: 'all', host: null, offset: 0, limit: 50 } as const
 
   test('a search is a case-insensitive part of the host', () => {
     expect(listSites({ ...base, q: 'CORP' }).sites.map(s => s.host)).toEqual(['corp.example', 'shop.corp.example'])

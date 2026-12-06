@@ -365,6 +365,20 @@ function initSchema(db: Database.Database): void {
     )
   `)
 
+  // Categories on the Site Directory page (lib/site-categories.ts): one per site, kept under the host the counts name, apart from site_directory so that
+  // removing a site from the directory does not throw away the work of sorting it. `source` says whether a person or the one-off seed put it there, so a
+  // seed never overwrites a choice. The category is checked in code against a list, so a new one needs no migration. Additive, so an image that does not
+  // know the table ignores it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS site_categories (
+      host       TEXT PRIMARY KEY,
+      category   TEXT NOT NULL,
+      source     TEXT NOT NULL DEFAULT 'manual',
+      updated_by TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `)
+
   // Add rescan columns to existing databases (idempotent — catch swallows "duplicate column" errors)
   try { db.exec(`ALTER TABLE domain_monitors ADD COLUMN rescan_mode TEXT NOT NULL DEFAULT 'dedup' CHECK(rescan_mode IN ('dedup','digest'))`) } catch {}
   try { db.exec(`ALTER TABLE domain_monitors ADD COLUMN rescan_interval_hours INTEGER NOT NULL DEFAULT 24`) } catch {}

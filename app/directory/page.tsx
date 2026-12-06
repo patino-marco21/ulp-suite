@@ -10,6 +10,9 @@ import { useAuth } from "@/hooks/useAuth"
 import { BreakdownBar } from "@/components/breakdown-bar"
 import { ListFooterLine } from "@/components/list-footer-line"
 import { COLS, SiteRow } from "@/components/site-count-row"
+import { SiteCategoryBulk } from "@/components/site-category-bulk"
+import { SiteCategoryCell } from "@/components/site-category-cell"
+import { SiteCategoryFilter } from "@/components/site-category-filter"
 import { IDLE_UI, SiteDirectoryDetail, type RowUi } from "@/components/site-directory-detail"
 import { SiteMarkFilter } from "@/components/site-mark-filter"
 import { SortHeader } from "@/components/site-sort-header"
@@ -20,9 +23,13 @@ import {
 } from "@/lib/site-directory-input"
 import { createSiteMarksStore } from "@/lib/site-marks-client"
 import type { MarkFilter, SiteMark, SiteMarkPatch } from "@/lib/site-marks-input"
+import {
+  emptyCategoryCounts, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory,
+} from "@/lib/site-categories-input"
 
 const SESSION_EXPIRED = "Your session has expired. Sign in again, then reload."
 const ZERO_CHIPS: Record<MarkFilter, number> = { all: 0, done: 0, skip: 0, todo: 0, none: 0 }
+const ZERO_ROWS: RowsCounts = { with: 0, none: 0, all: 0 }
 
 type Answer<T> = T & { success?: boolean; error?: string }
 
@@ -54,6 +61,7 @@ interface DirectoryRowProps {
   mark: SiteMark | null
   ui: RowUi
   onMarkChange: (host: string, patch: SiteMarkPatch) => void
+  onCategoryChange: (host: string, category: SiteCategory | null) => void
   onOpen: (host: string) => void
   onBreakdown: (host: string) => void
   onRecount: (host: string) => void
@@ -61,11 +69,12 @@ interface DirectoryRowProps {
 }
 
 /** Memoised: the list is endless and can hold thousands of rows, and a poll of the status, a click on another row or a page appended must not render them all. */
-const DirectoryRow = memo(function DirectoryRow({ site, mark, ui, onMarkChange, onOpen, onBreakdown, onRecount, onRemove }: DirectoryRowProps) {
+const DirectoryRow = memo(function DirectoryRow({ site, mark, ui, onMarkChange, onCategoryChange, onOpen, onBreakdown, onRecount, onRemove }: DirectoryRowProps) {
   const row = useMemo(() => ({ site: site.host, result: directoryResult(site) }), [site])
   const detail = useMemo(() => ({
     onOpen: () => onOpen(site.host),
     cell: site.breakdown ? <BreakdownBar breakdown={site.breakdown} /> : null,
+    category: <SiteCategoryCell host={site.host} category={site.category} onChange={onCategoryChange} />,
     body: (
       <SiteDirectoryDetail
         site={site}
@@ -75,7 +84,7 @@ const DirectoryRow = memo(function DirectoryRow({ site, mark, ui, onMarkChange, 
         onRemove={() => onRemove(site.host)}
       />
     ),
-  }), [site, ui, onOpen, onBreakdown, onRecount, onRemove])
+  }), [site, ui, onOpen, onCategoryChange, onBreakdown, onRecount, onRemove])
   return <SiteRow row={row} mark={mark} availability="ready" onMarkChange={onMarkChange} detail={detail} />
 })
 
@@ -89,6 +98,8 @@ export default function SiteDirectoryPage() {
   const [nextOffset, setNextOffset] = useState<number | null>(null)
   const [total, setTotal] = useState<number | null>(null)
   const [chips, setChips] = useState<Record<MarkFilter, number> | null>(null)
+  const [categoryChips, setCategoryChips] = useState<CategoryCounts | null>(null)
+  const [rowsChips, setRowsChips] = useState<RowsCounts | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -96,6 +107,10 @@ export default function SiteDirectoryPage() {
   // The way the list is looked at. A change of any of the three replaces the list and goes back to the top.
   const [sort, setSort] = useState<SiteSort | null>(null)
   const [markFilter, setMarkFilter] = useState<MarkFilter>("all")
+  // A site counted at none has nothing in it, so the list starts with the sites that have rows; "No rows" and "All" are one chip away.
+  const [rowsFilter, setRowsFilter] = useState<RowsFilter>("with")
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all")
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [search, setSearch] = useState("")
   const [applied, setApplied] = useState("")
   const [status, setStatus] = useState<DirectoryStatus | null>(null)
@@ -139,7 +154,7 @@ export default function SiteDirectoryPage() {
     setLoadingMore(false)
     setMoreError(null)
     setLoadError(null)
-    const base = directoryParams({ sort, q: applied, mark: markFilter })
+    const base = directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter })
     shownQueryRef.current = base.toString()
     try {
       const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${base.toString()}`, { signal: controller.signal })
@@ -149,6 +164,8 @@ export default function SiteDirectoryPage() {
       setNextOffset(json.next_offset ?? null)
       setTotal(json.total ?? null)
       setChips(json.marks ?? null)
+      setCategoryChips(json.categories ?? null)
+      setRowsChips(json.rows_counts ?? null)
       setLoadedRefreshedAt(json.refreshed_at ?? null)
       marksStore.adopt(marksOf(json.sites), true)
       scrollListToTop(listBoxRef.current)
@@ -159,7 +176,7 @@ export default function SiteDirectoryPage() {
     } finally {
       if (id === searchRef.current) setLoading(false)
     }
-  }, [sort, applied, markFilter, marksStore])
+  }, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore])
   useEffect(() => { void load() }, [load])
 
   const loadMore = useCallback(async () => {
@@ -238,15 +255,17 @@ export default function SiteDirectoryPage() {
   // ── Edits that change a row on screen and nothing else ──
   const refreshChips = useCallback(async () => {
     try {
-      const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${directoryParams({ sort, q: applied, mark: markFilter, limit: 1 }).toString()}`)
+      const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter, limit: 1 }).toString()}`)
       if (json.success) {
         setChips(json.marks ?? null)
+        setCategoryChips(json.categories ?? null)
+        setRowsChips(json.rows_counts ?? null)
         setTotal(json.total ?? null)
       }
     } catch {
       // the chips keep their numbers until the next load
     }
-  }, [sort, applied, markFilter])
+  }, [sort, applied, markFilter, rowsFilter, categoryFilter])
   const refreshChipsRef = useRef(refreshChips)
   useEffect(() => { refreshChipsRef.current = refreshChips }, [refreshChips])
 
@@ -261,6 +280,46 @@ export default function SiteDirectoryPage() {
   const onMarkChange = useCallback((host: string, patch: SiteMarkPatch) => {
     void marksStore.change(host, patch).then(() => refreshChipsRef.current())
   }, [marksStore])
+
+  // A category changes the row on screen and the chips, and nothing else: the row stays where it is until the list is next loaded. A failed save puts the
+  // old category back.
+  const onCategoryChange = useCallback(async (host: string, category: SiteCategory | null) => {
+    const before = rowsRef.current.find(s => s.host === host)?.category ?? null
+    const show = (value: SiteCategory | null) => setRows(prev => prev.map(s => (s.host === host ? { ...s, category: value } : s)))
+    show(category)
+    try {
+      const json = await getJson<unknown>("/api/lookup/categories", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host, category }),
+      })
+      if (!json.success) throw new Error(json.error || "The category was not saved")
+      void refreshChipsRef.current()
+    } catch (err) {
+      show(before)
+      toast({ title: "The category was not saved", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    }
+  }, [toast])
+
+  // Sorts every site the list holds as it is narrowed. The server is told how many the person was shown and changes nothing if the list is not that.
+  const applyBulk = useCallback(async (category: SiteCategory | null) => {
+    if (total === null || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const json = await getJson<{ changed?: number }>("/api/lookup/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, query: { q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter }, expect: total }),
+      })
+      if (!json.success) throw new Error(json.error || "The sites were not sorted")
+      toast({ title: category === null ? "Category taken off" : "Sites sorted", description: `${(json.changed ?? 0).toLocaleString()} site${json.changed === 1 ? "" : "s"} changed.` })
+      await load()
+    } catch (err) {
+      toast({ title: "The sites were not sorted", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    } finally {
+      setBulkBusy(false)
+    }
+  }, [total, bulkBusy, applied, rowsFilter, markFilter, categoryFilter, load, toast])
 
   const startBreakdown = useCallback(async (host: string) => {
     if (uiRef.current[host]?.breakdown === "working") return
@@ -322,7 +381,9 @@ export default function SiteDirectoryPage() {
   }, [toast])
 
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
-  const filtered = applied !== "" || markFilter !== "all"
+  const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all"
+  // Sorting a whole list needs it narrowed by a search, a mark or a category: the rows filter alone would be every site in the directory.
+  const canSortList = filtered && total !== null && total > 0
 
   return (
     <div className="flex h-full flex-col">
@@ -332,7 +393,7 @@ export default function SiteDirectoryPage() {
           Site Directory
         </h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Every site you have counted, most rows first. Open one to see its count and how its logins split into e-mail, phone, user name and other
+          Every site you have counted, most rows first, sorted into categories. Open one to see its count and how its logins split into e-mail, phone, user name and other
         </p>
       </div>
 
@@ -351,9 +412,19 @@ export default function SiteDirectoryPage() {
           </div>
           <SiteMarkFilter value={markFilter} counts={chips ?? ZERO_CHIPS} disabled={chips === null} onChange={setMarkFilter} />
           {total !== null && (
-            <span className="text-xs tabular-nums text-muted-foreground">{total.toLocaleString()} site{total === 1 ? "" : "s"}{filtered ? " match" : ""}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{total.toLocaleString()} site{total === 1 ? "" : "s"}{filtered || rowsFilter !== "all" ? " match" : ""}</span>
           )}
         </div>
+        <SiteCategoryFilter
+          rows={rowsFilter}
+          rowsCounts={rowsChips ?? ZERO_ROWS}
+          category={categoryFilter}
+          counts={categoryChips ?? emptyCategoryCounts()}
+          disabled={categoryChips === null}
+          onRows={setRowsFilter}
+          onCategory={setCategoryFilter}
+        />
+        {canSortList && <SiteCategoryBulk count={total!} busy={bulkBusy} onApply={category => void applyBulk(category)} />}
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
           {status && <span>{statusLine(status)}</span>}
           {reloadNeeded && (
@@ -379,7 +450,7 @@ export default function SiteDirectoryPage() {
 
         {!loading && !loadError && rows.length === 0 && (
           <p className="py-16 text-center text-sm text-muted-foreground">
-            {filtered ? "No sites match." : "No sites yet. Count a list on Site Counts and every site lands here."}
+            {filtered || rowsFilter !== "all" ? "No sites match." : "No sites yet. Count a list on Site Counts and every site lands here."}
           </p>
         )}
 
@@ -404,6 +475,7 @@ export default function SiteDirectoryPage() {
                   mark={marksSnap.marks[site.host] ?? null}
                   ui={uiByHost[site.host] ?? IDLE_UI}
                   onMarkChange={onMarkChange}
+                  onCategoryChange={onCategoryChange}
                   onOpen={onOpen}
                   onBreakdown={startBreakdown}
                   onRecount={recount}

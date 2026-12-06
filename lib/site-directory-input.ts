@@ -7,6 +7,7 @@
  */
 import type { SiteCount, SiteSort, SiteSortKey } from '@/lib/site-counts-input'
 import { MARK_FILTERS, type MarkFilter, type SiteMark } from '@/lib/site-marks-input'
+import { isCategoryFilter, isRowsFilter, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory } from '@/lib/site-categories-input'
 
 /** Sites in one page of the list: the page asks for no more and the server never sends more. */
 export const DIRECTORY_PAGE_SIZE = 200
@@ -39,16 +40,23 @@ export interface DirectorySite {
   count_error: string | null
   breakdown: Breakdown | null
   mark: SiteMark | null
+  /** The category the site was sorted into; null when it has none ("not sorted yet"). */
+  category: SiteCategory | null
 }
 
 export interface DirectoryListing {
   sites: DirectorySite[]
   /** The offset of the next page, null at the end. */
   next_offset: number | null
-  /** The sites matching the search and the chip; null after the first page, which carries it. */
+  /** The sites matching every filter; null after the first page, which carries it. */
   total: number | null
-  /** The number each chip shows for the current search; null after the first page. */
+  /**
+   * The number each chip shows; null after the first page. A chip's number is what the list would hold if that chip were chosen, with every OTHER filter
+   * (search, rows, mark, category) left as it is: so choosing a chip never lands on a different number than the chip promised.
+   */
   marks: Record<MarkFilter, number> | null
+  categories: CategoryCounts | null
+  rows_counts: RowsCounts | null
   /** When the refresh last finished in this process (ISO), null if it has not. The page offers a reload when it moves. */
   refreshed_at: string | null
 }
@@ -64,6 +72,9 @@ export interface DirectoryQuery {
   sort: SiteSort | null
   q: string
   mark: MarkFilter
+  /** The sites with rows, with none, or all. A request that does not say gets all, as before; the page asks for the sites with rows. */
+  rows: RowsFilter
+  category: CategoryFilter
   /** One exact host (the page re-reads a single row with it). */
   host: string | null
   offset: number
@@ -80,12 +91,16 @@ export function directoryQueryFromParams(sp: URLSearchParams): DirectoryQuery {
     ? { key: key as SiteSortKey, direction: sp.get('dir') === 'asc' ? 'asc' : 'desc' }
     : null
   const mark = sp.get('mark') ?? 'all'
+  const rows = sp.get('rows')
+  const category = sp.get('category')
   const asked = Math.floor(Number(sp.get('limit')))
   const host = (sp.get('host') ?? '').trim()
   return {
     sort,
     q: (sp.get('q') ?? '').trim().slice(0, MAX_SEARCH_LENGTH),
     mark: (MARK_FILTERS as readonly string[]).includes(mark) ? (mark as MarkFilter) : 'all',
+    rows: isRowsFilter(rows) ? rows : 'all',
+    category: isCategoryFilter(category) ? category : 'all',
     host: host === '' ? null : host,
     offset: Math.max(0, Math.floor(Number(sp.get('offset'))) || 0),
     limit: asked > 0 ? Math.min(asked, DIRECTORY_PAGE_SIZE) : DIRECTORY_PAGE_SIZE,
@@ -93,7 +108,16 @@ export function directoryQueryFromParams(sp: URLSearchParams): DirectoryQuery {
 }
 
 /** The query string of a list request: what directoryQueryFromParams reads. Empty fields are left out. */
-export function directoryParams(query: { sort: SiteSort | null; q: string; mark: MarkFilter; host?: string; offset?: number; limit?: number }): URLSearchParams {
+export function directoryParams(query: {
+  sort: SiteSort | null
+  q: string
+  mark: MarkFilter
+  rows?: RowsFilter
+  category?: CategoryFilter
+  host?: string
+  offset?: number
+  limit?: number
+}): URLSearchParams {
   const ps = new URLSearchParams()
   if (query.sort) {
     ps.set('sort', query.sort.key)
@@ -101,6 +125,8 @@ export function directoryParams(query: { sort: SiteSort | null; q: string; mark:
   }
   if (query.q) ps.set('q', query.q)
   if (query.mark !== 'all') ps.set('mark', query.mark)
+  if (query.rows && query.rows !== 'all') ps.set('rows', query.rows)
+  if (query.category && query.category !== 'all') ps.set('category', query.category)
   if (query.host) ps.set('host', query.host)
   if (query.offset) ps.set('offset', String(query.offset))
   if (query.limit) ps.set('limit', String(query.limit))
