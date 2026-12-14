@@ -27,7 +27,7 @@ import {
   categoryFilterLabel, categoryLabel, emptyCategoryCounts, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory,
 } from "@/lib/site-categories-input"
 import type { TagPickMode } from "@/components/tag-menu"
-import { tagLabel, type SiteTag, type TagCounts } from "@/lib/site-tags-input"
+import { tagFilterLabel, tagLabel, type SiteTag, type TagCounts, type TagFilterItem, type TagGroupCounts } from "@/lib/site-tags-input"
 
 const SESSION_EXPIRED = "Your session has expired. Sign in again, then reload."
 const ZERO_CHIPS: Record<MarkFilter, number> = { all: 0, done: 0, skip: 0, todo: 0, none: 0 }
@@ -141,6 +141,7 @@ export default function SiteDirectoryPage() {
   const [categoryChips, setCategoryChips] = useState<CategoryCounts | null>(null)
   const [rowsChips, setRowsChips] = useState<RowsCounts | null>(null)
   const [tagChips, setTagChips] = useState<TagCounts | null>(null)
+  const [tagGroupChips, setTagGroupChips] = useState<TagGroupCounts | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -151,7 +152,7 @@ export default function SiteDirectoryPage() {
   // A site counted at none has nothing in it, so the list starts with the sites that have rows; "No rows" and "All" are one click away.
   const [rowsFilter, setRowsFilter] = useState<RowsFilter>("with")
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all")
-  const [tagFilter, setTagFilter] = useState<SiteTag[]>([])
+  const [tagFilter, setTagFilter] = useState<TagFilterItem[]>([])
   const [search, setSearch] = useState("")
   const [applied, setApplied] = useState("")
   const [status, setStatus] = useState<DirectoryStatus | null>(null)
@@ -228,6 +229,7 @@ export default function SiteDirectoryPage() {
       setCategoryChips(json.categories ?? null)
       setRowsChips(json.rows_counts ?? null)
       setTagChips(json.tag_counts ?? null)
+      setTagGroupChips(json.tag_group_counts ?? null)
       setLoadedRefreshedAt(json.refreshed_at ?? null)
       marksStore.adopt(marksOf(json.sites), true)
       scrollListToTop(listBoxRef.current)
@@ -323,6 +325,7 @@ export default function SiteDirectoryPage() {
         setCategoryChips(json.categories ?? null)
         setRowsChips(json.rows_counts ?? null)
         setTagChips(json.tag_counts ?? null)
+        setTagGroupChips(json.tag_group_counts ?? null)
         setTotal(json.total ?? null)
       }
     } catch {
@@ -622,12 +625,12 @@ export default function SiteDirectoryPage() {
   const categoryTag = categoryFilterLabel(categoryFilter)
   const filterTags: FilterTagInfo[] = [
     ...(categoryTag !== null ? [{ label: categoryTag, onRemove: () => setCategoryFilter("all") }] : []),
-    ...tagFilter.map(tag => ({ label: `Tag: ${tagLabel(tag)}`, onRemove: () => setTagFilter(prev => prev.filter(t => t !== tag)) })),
+    ...tagFilter.map(item => ({ label: tagFilterLabel(item), onRemove: () => setTagFilter(prev => prev.filter(t => t !== item)) })),
     ...(markFilter !== "all" ? [{ label: `Mark: ${MARK_FILTER_LABELS[markFilter]}`, onRemove: () => setMarkFilter("all") }] : []),
     ...(applied !== "" ? [{ label: `“${applied}”`, onRemove: () => { setSearch(""); setApplied("") } }] : []),
   ]
   const categoryCounts = categoryChips ?? emptyCategoryCounts()
-  const countsReady = categoryChips !== null && rowsChips !== null && chips !== null && tagChips !== null
+  const countsReady = categoryChips !== null && rowsChips !== null && chips !== null && tagChips !== null && tagGroupChips !== null
   const pendingCount = pendingRemove === null ? 0 : pendingRemove.matching ? (total ?? 0) : pendingRemove.hosts.length
 
   return (
@@ -659,6 +662,7 @@ export default function SiteDirectoryPage() {
         onMark={setMarkFilter}
         tags={tagFilter}
         tagCounts={tagChips}
+        tagGroupCounts={tagGroupChips}
         onTags={setTagFilter}
         sort={sort}
         onSort={setSort}

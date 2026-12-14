@@ -8,7 +8,7 @@
 import type { SiteCount, SiteSort, SiteSortKey } from '@/lib/site-counts-input'
 import { MARK_FILTERS, type MarkFilter, type SiteMark } from '@/lib/site-marks-input'
 import { isCategoryFilter, isRowsFilter, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory } from '@/lib/site-categories-input'
-import { tagsFromParam, tagsToParam, type SiteTag, type TagCounts } from '@/lib/site-tags-input'
+import { tagsFromParam, tagsToParam, type SiteTag, type TagCounts, type TagFilterItem, type TagGroupCounts } from '@/lib/site-tags-input'
 
 /** Sites in one page of the list: the page asks for no more and the server never sends more. */
 export const DIRECTORY_PAGE_SIZE = 200
@@ -80,6 +80,8 @@ export interface DirectoryListing {
   rows_counts: RowsCounts | null
   /** How many sites of the list have each tag; null after the first page. A tag chosen as well narrows the list to the sites that have all of them. */
   tag_counts: TagCounts | null
+  /** How many sites of the list have at least one tag of each group (what a group heading of the Tags menu shows); null after the first page. */
+  tag_group_counts: TagGroupCounts | null
   /** When the refresh last finished in this process (ISO), null if it has not. The page offers a reload when it moves. */
   refreshed_at: string | null
 }
@@ -98,8 +100,8 @@ export interface DirectoryQuery {
   /** The sites with rows, with none, or all. A request that does not say gets all, as before; the page asks for the sites with rows. */
   rows: RowsFilter
   category: CategoryFilter
-  /** Tags the sites must ALL have (none: no tag filter). */
-  tags: readonly SiteTag[]
+  /** What the sites must ALL satisfy: each a tag they have, or a group of which they have at least one tag (none: no tag filter). */
+  tags: readonly TagFilterItem[]
   /** One exact host (the page re-reads a single row with it). */
   host: string | null
   offset: number
@@ -140,7 +142,7 @@ export function directoryParams(query: {
   mark: MarkFilter
   rows?: RowsFilter
   category?: CategoryFilter
-  tags?: readonly SiteTag[]
+  tags?: readonly TagFilterItem[]
   host?: string
   offset?: number
   limit?: number

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AddTagButton, RowTags, TagChip, TagFilterBody, TagFilterMenu, TagPickBody, rowTags } from '@/components/tag-menu'
-import { SITE_TAGS, emptyTagCounts } from '@/lib/site-tags-input'
+import { SITE_TAGS, emptyTagCounts, emptyTagGroupCounts } from '@/lib/site-tags-input'
 
 const read = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8')
 
@@ -45,8 +45,9 @@ describe('TagChip / RowTags', () => {
 
 describe('the Tags menu', () => {
   const counts = { ...emptyTagCounts(), status_closed: 109, era_pioneer: 77 }
+  const groupCounts = { ...emptyTagGroupCounts(), wealth: 1406, status: 179 }
   const body = (selected: Parameters<typeof TagFilterBody>[0]['selected'] = []) =>
-    renderToStaticMarkup(createElement(TagFilterBody, { selected, counts, onChange: vi.fn() }))
+    renderToStaticMarkup(createElement(TagFilterBody, { selected, counts, groupCounts, onChange: vi.fn() }))
 
   test('lists every tag once, under its group, with its number', () => {
     const out = body()
@@ -54,7 +55,38 @@ describe('the Tags menu', () => {
     for (const heading of ['What it is', 'Early-crypto lists', 'Status', 'Failure', 'Wealthy-holder use']) expect(out).toContain(`aria-label="${heading}"`)
     expect(out).toContain('109')
     expect(out).toContain('77')
-    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length)
+    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 5) // each tag, and each of the five group headings
+  })
+
+  test('every group heading is a button that chooses the whole group, with its number and a checkbox', () => {
+    const out = body()
+    for (const heading of ['What it is', 'Early-crypto lists', 'Status', 'Failure', 'Wealthy-holder use']) {
+      expect(out, heading).toContain(`aria-label="${heading}: every site with any of its tags"`)
+    }
+    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 5) // every tag and the five group headings
+    expect(out).toContain('1,406')   // the Wealthy-holder use heading's own number
+    expect(out).toContain('179')
+    expect(out).toContain('Click to show every site that has any tag of this group.')
+  })
+
+  test('a group heading has the same row layout as a tag (a flex row: checkbox, name, number), found only by looking at the page', () => {
+    const heading = body().match(/<button[^>]*aria-label="Wealthy-holder use: every site with any of its tags"[^>]*>/)![0]
+    expect(heading).toContain('flex w-full items-center gap-2')
+    expect(heading).not.toContain('class="group:')
+    expect(heading).toContain('uppercase')
+  })
+
+  test('a group that is chosen is marked, and is a different choice from its tags', () => {
+    const out = body(['group:wealth'])
+    expect((out.match(/aria-checked="true"/g) ?? []).length).toBe(1)
+    expect(out).toMatch(/aria-checked="true"[^>]*aria-label="Wealthy-holder use: every site with any of its tags"/)
+    expect((body(['group:wealth', 'status_closed']).match(/aria-checked="true"/g) ?? []).length).toBe(2)
+  })
+
+  test('the add / take-off picker keeps plain headings: a group is not something to add', () => {
+    const pickOut = renderToStaticMarkup(createElement(TagPickBody, { title: 'Tag 3 sites', mode: 'add', onMode: vi.fn(), onPick: vi.fn() }))
+    expect(pickOut).not.toContain('every site with any of its tags')
+    expect(pickOut).not.toContain('menuitemcheckbox')
   })
 
   test('says that a site must have all the tags picked, and marks the ones that are picked', () => {
@@ -66,9 +98,9 @@ describe('the Tags menu', () => {
   })
 
   test('the button says how many tags are chosen, and is off until the numbers are there', () => {
-    const closed = renderToStaticMarkup(createElement(TagFilterMenu, { selected: ['status_closed', 'tool_tax'], counts, onChange: vi.fn() }))
+    const closed = renderToStaticMarkup(createElement(TagFilterMenu, { selected: ['status_closed', 'tool_tax'], counts, groupCounts, onChange: vi.fn() }))
     expect(closed).toContain('aria-label="Filter by tag: 2 chosen"')
-    expect(renderToStaticMarkup(createElement(TagFilterMenu, { selected: [], counts: null, onChange: vi.fn(), disabled: true }))).toContain('disabled=""')
+    expect(renderToStaticMarkup(createElement(TagFilterMenu, { selected: [], counts: null, groupCounts: null, onChange: vi.fn(), disabled: true }))).toContain('disabled=""')
   })
 })
 
@@ -107,8 +139,9 @@ describe('the Site Directory page — how it uses tags', () => {
     expect(page).toContain('category: categoryFilter, tags: tagFilter }')
     expect(page).toContain('query: listQuery, expect: total')
   })
-  test('the tags chosen are named in the bar above the list and come off with a click', () => {
-    expect(page).toContain('label: `Tag: ${tagLabel(tag)}`')
+  test('the tags and groups chosen are named in the bar above the list and come off with a click', () => {
+    expect(page).toContain('label: tagFilterLabel(item)')
+    expect(page).toContain('setTagGroupChips(json.tag_group_counts ?? null)')
   })
   test('a tag chosen on one site goes to the server with PUT, and a failed save puts the old tags back', () => {
     expect(page).toContain('sendJson("PUT", { host, add, remove })')

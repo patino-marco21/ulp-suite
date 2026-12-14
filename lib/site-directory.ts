@@ -16,7 +16,7 @@ import {
 } from '@/lib/site-categories-input'
 import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite, type SitePaths } from '@/lib/site-directory-input'
 import { refreshState } from '@/lib/site-directory-state'
-import { emptyTagCounts, isSiteTag, type TagCounts } from '@/lib/site-tags-input'
+import { SITE_TAG_GROUPS, emptyTagCounts, emptyTagGroupCounts, groupOfFilter, isGroupFilter, isSiteTag, tagGroup, tagsOfGroup, type TagCounts, type TagGroupCounts } from '@/lib/site-tags-input'
 import { tagsForHosts } from '@/lib/site-tags'
 
 const SEED_FLAG = 'site_directory_seeded'
@@ -313,9 +313,14 @@ export function conditionsOf(query: Pick<DirectoryQuery, 'host' | 'q' | 'rows' |
     const wanted = filterCategories(query.category)
     if (wanted) conditions.push({ facet: 'category', sql: `c.category IN (${wanted.map(() => '?').join(',')})`, params: wanted })
   }
-  // every tag chosen must be on the site: one EXISTS each, so a site with two of three chosen tags is not in the list
-  for (const tag of query.tags) {
-    conditions.push({ facet: 'tags', sql: `EXISTS (SELECT 1 FROM site_tags t WHERE t.host = d.host AND t.tag = ?)`, params: [tag] })
+  // every choice must hold: one EXISTS each, so a site with two of three chosen tags is not in the list. A group holds when the site has at least one tag of it.
+  for (const item of query.tags) {
+    if (isGroupFilter(item)) {
+      const ids = tagsOfGroup(groupOfFilter(item))
+      conditions.push({ facet: 'tags', sql: `EXISTS (SELECT 1 FROM site_tags t WHERE t.host = d.host AND t.tag IN (${ids.map(() => '?').join(',')}))`, params: ids })
+    } else {
+      conditions.push({ facet: 'tags', sql: `EXISTS (SELECT 1 FROM site_tags t WHERE t.host = d.host AND t.tag = ?)`, params: [item] })
+    }
   }
   return conditions
 }
@@ -365,6 +370,7 @@ export function listSites(query: DirectoryQuery): DirectoryListing {
   let categories: CategoryCounts | null = null
   let rowsCounts: RowsCounts | null = null
   let tagCounts: TagCounts | null = null
+  let tagGroupCounts: TagGroupCounts | null = null
   if (query.offset === 0) {
     const forMarks = whereOf(conditions, 'mark')
     const markRows = dbQuery(`SELECT COALESCE(m.status, 'none') AS s, count(*) AS n ${FROM} ${forMarks.sql} GROUP BY s`, forMarks.params) as Array<{ s: string; n: number }>
@@ -393,11 +399,17 @@ export function listSites(query: DirectoryQuery): DirectoryListing {
       where.params,
     ) as Array<{ s: string; n: number }>
     for (const { s, n } of byTag) if (isSiteTag(s)) tagCounts[s] = n
+    // a group heading's number is how many sites of the list have at least one tag of it: a site with two tags of a group counts once
+    tagGroupCounts = emptyTagGroupCounts()
+    const hostsOfGroup = new Map(SITE_TAG_GROUPS.map(g => [g.id, new Set<string>()]))
+    const pairs = dbQuery(`SELECT t.host AS h, t.tag AS s FROM site_tags t WHERE t.host IN (SELECT d.host ${FROM} ${where.sql})`, where.params) as Array<{ h: string; s: string }>
+    for (const { h, s } of pairs) if (isSiteTag(s)) hostsOfGroup.get(tagGroup(s))!.add(h)
+    for (const [group, hosts] of hostsOfGroup) tagGroupCounts[group] = hosts.size
 
     total = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n
   }
   return {
-    sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, categories, rows_counts: rowsCounts, tag_counts: tagCounts,
+    sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, categories, rows_counts: rowsCounts, tag_counts: tagCounts, tag_group_counts: tagGroupCounts,
     refreshed_at: refreshState.lastRefreshedAt,
   }
 }

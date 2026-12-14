@@ -219,7 +219,7 @@ describe('DirectoryToolbar', () => {
   const toolbar = (props: Partial<Parameters<typeof DirectoryToolbar>[0]> = {}) =>
     renderToStaticMarkup(createElement(DirectoryToolbar, {
       search: '', onSearch: vi.fn(), rows: 'with', rowsCounts: { with: 2100, none: 3660, all: 5760 }, onRows: vi.fn(), mark: 'all',
-      markCounts: { all: 2100, done: 4, skip: 4, todo: 4, none: 2088 }, onMark: vi.fn(), tags: [], tagCounts: null, onTags: vi.fn(), sort: null, onSort: vi.fn(), disabled: false, ...props,
+      markCounts: { all: 2100, done: 4, skip: 4, todo: 4, none: 2088 }, onMark: vi.fn(), tags: [], tagCounts: null, tagGroupCounts: null, onTags: vi.fn(), sort: null, onSort: vi.fn(), disabled: false, ...props,
     }))
 
   test('has the search, the rows choice with its numbers (the one chosen is pressed) and the mark filter', () => {
