@@ -1,0 +1,51 @@
+# Site tags: any number of tags on a Directory site, from the tool catalogue and the early-crypto lists — Design
+
+Date: 2026-12-14
+Status: **implemented**. SQLite and the page; no ClickHouse change, so no rehearsal. Related: `2026-12-05-site-categories-design.md` (the one-per-site list this sits beside, and the filter machinery it extends), `2026-11-21-site-directory-design.md` (the page).
+The sites in this file are made up: the owner's lists, the sources and the seed stay on the owner's machine (`.scratch/`, which git ignores).
+
+## Why
+
+A site has one category, and the owner's two lists say several things about a site at once: a tax tool, in the 2010-11 lists, closed after a hack, used by wealthy holders for OTC trades. A category cannot hold that, and the catalogue showed it: 26 of its 73 tool sites sat in the wrong category (DeFi, Note-taking, "Crypto, unsorted"), because "Tools, data & tax" is one bucket for eight kinds of tool.
+
+## What a tag is
+
+One of a fixed list of 24 in five groups (`lib/site-tags-input.ts`). A site has any number of them. The list is in code and the column is text, so a new tag is one entry and needs no migration; a stored value no longer in the list is not shown. The group headings say where the claims come from, because a tag must not read as fact the list cannot back (a year is the year a list first names a site, not a verified launch).
+
+| Group | Tags | Evidence |
+|---|---|---|
+| What it is (8) | tax tool, portfolio and analytics, accounting and ledgers, payments and payroll, tax infrastructure, data and research, audit and attestation, data import | the owner's tool catalogue |
+| Early-crypto lists (7) | listed before 2008, 2008-09, 2010-11, 2012-13, 2014-16, 2017, year unknown | the earliest of: the Historical Exchange Index launch year, a year-headed list, a dated directory version, the 2011 mining directories |
+| Status (3) | operating, closed, renamed or acquired | the Historical Exchange Index (active and limited = operating, dead and inactive = closed, acquired, rebranded and merged = renamed or acquired); the Bitcoin Wiki lists of defunct sites add "closed" (the index wins a conflict) |
+| Failure (1) | hacked or collapsed | the Historical Exchange Index (hack or insolvency) only |
+| Wealthy-holder use (5) | OTC and large trades, custody and cold storage, early securities, investor and general sites, whale trackers | the owner's lists of sites wealthy holders used |
+
+## How the seed was made
+
+Every source the history file cites was fetched (188 public pages, 173 of them reachable, 75 MB), then the hubs among them were followed one level (280 more pages, the official-site links of 1,164 wiki pages through the wiki APIs), and the index's three public datasets were read (1,077 exchange records). Across everything 8,299 distinct hosts were found; 1,606 are in the directory (999 with rows) and 1,449 of those carry evidence for a tag. The 157 others are mentions in news pages with no date or status, and are not tagged. 6,151 found hosts are not in the directory; they would have to be counted first. 1,513 sites get at least one tag (939 with rows): 1,234 one, 232 two, 47 three or more. A news page naming a site is not evidence of its era, so only sources that carry a date, a status or a list the owner compiled for the purpose were used.
+
+## Storage
+
+SQLite table `site_tags (host, tag, source 'manual'|'seed', updated_by, updated_at)`, primary key `(host, tag)`, an index on `(tag, host)`, additive, in `lib/sqlite.ts`. Apart from `site_directory`, so removing a site (it comes back with its history reset) does not throw away its tags.
+
+## The list
+
+`GET /api/lookup/directory` takes `tags=a,b` (comma-separated ids; unknown ones ignored): the sites that have ALL of them, one `EXISTS` each, as a fifth facet beside search, rows, mark and category. The first page carries `tag_counts`: for each tag, how many sites of the list have it. The list already holds the tags chosen, so choosing one more gives exactly the number the menu showed, and a tag already chosen shows the list's own total. The category, mark and rows chips count under the tags chosen too. A test chooses every tag under five different lists and checks the list's total against the number shown. Each site of a page carries `tags`, read for the whole page in one query.
+
+## The page (a laptop; no phone layouts)
+
+- **A Tags button** in the toolbar, beside Mark, with the number of tags chosen. It opens a menu of the five groups in two columns (what it is and wealthy-holder use on the left, the early-crypto lists, status and failure on the right), every tag with its number; the menu stays open while tags are chosen.
+- **Chips on a row**, under the site's name: two, what is scanned for first (a failure, a status, then what it is, who used it, when), then "+N". Every tag is in the title. A chip has the dot of its group and its name; closed and renamed have their own colours; the name is always there.
+- **The opened row** has a Tags line: each tag with an x that takes it off, and "Add" opening the menu of the tags the site does not have.
+- **The selection bar** has Tag, a menu with Add and Take off, which applies one tag to the ticked sites (or to the whole list if "select all that match" was chosen, with `expect` as for a move).
+- The tags chosen are named in the bar above the list and each comes off with a click; "Clear filters" clears them too.
+
+## Routes
+
+`PUT /api/lookup/tags` `{ host, add?, remove? }` -> `{ tags }` (404 for a site not in the directory). `POST /api/lookup/tags` `{ add?, remove?, hosts }` or `{ add?, remove?, query, expect }` -> `{ changed }`: 409 and nothing changed if the list is not `expect` sites any more; the query must narrow the list (a search, a mark, a category, a tag or the rows filter). Session-authenticated, not on `/api/v1`, like the categories.
+
+## Not done, on purpose
+
+- No automatic re-seed: a tag a person took off would come back. The seed (`scripts/seed-site-tags.ts`) is a one-off with a preview.
+- No tags on Site Counts, and no Undo after a tag change (it is one click to reverse).
+- Sites found in the sources but not in the directory are not added: counting them is a separate decision.

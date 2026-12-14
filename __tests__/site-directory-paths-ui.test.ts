@@ -11,7 +11,7 @@ const page = readFileSync(join(root, 'app/directory/page.tsx'), 'utf8')
 
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-12-01 10:00:00', last_counted_at: '2026-12-01 10:00:00', times_counted: 1, count: 1000, host_count: 800,
-  subdomain_count: 200, subdomains: 2, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, category: null, mark: null,
+  subdomain_count: 200, subdomains: 2, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, category: null, tags: [], mark: null,
   paths: {
     items: [{ path: 'corp.example/login', count: 700 }, { path: 'app.corp.example/signin', count: 250 }, { path: 'corp.example/account', count: 26 }],
     with_path: 976, no_path: 20, left_out: 4, at: '2026-12-06 10:00:00',

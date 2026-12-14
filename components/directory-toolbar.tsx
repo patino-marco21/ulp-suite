@@ -7,6 +7,8 @@ import { ROWS_FILTERS, ROWS_FILTER_LABELS, type RowsCounts, type RowsFilter } fr
 import { MARK_FILTERS, MARK_FILTER_LABELS, type MarkFilter } from "@/lib/site-marks-input"
 import { SORT_CHOICES, sortChoiceValue, sortOfChoice } from "@/lib/site-directory-input"
 import type { SiteSort } from "@/lib/site-counts-input"
+import { TagFilterMenu } from "@/components/tag-menu"
+import type { SiteTag, TagCounts } from "@/lib/site-tags-input"
 
 interface DirectoryToolbarProps {
   search: string
@@ -17,17 +19,20 @@ interface DirectoryToolbarProps {
   mark: MarkFilter
   markCounts: Record<MarkFilter, number>
   onMark: (next: MarkFilter) => void
+  tags: readonly SiteTag[]
+  tagCounts: TagCounts | null
+  onTags: (next: SiteTag[]) => void
   sort: SiteSort | null
   onSort: (next: SiteSort | null) => void
   disabled: boolean
 }
 
 /**
- * The one line above the Site Directory list: search, which sites to look at (with rows, no rows, all), and the mark. It is always one line, so it never moves
+ * The one line above the Site Directory list: search, which sites to look at (with rows, no rows, all), the mark, the tags and the sort. It is always one line, so it never moves
  * the page; what the list is narrowed by is named in the bar under it (DirectorySelectionBar).
  */
 export function DirectoryToolbar({
-  search, onSearch, rows, rowsCounts, onRows, mark, markCounts, onMark, sort, onSort, disabled,
+  search, onSearch, rows, rowsCounts, onRows, mark, markCounts, onMark, tags, tagCounts, onTags, sort, onSort, disabled,
 }: DirectoryToolbarProps) {
   return (
     <div className="space-y-2 border-b px-6 py-3">
@@ -74,6 +79,8 @@ export function DirectoryToolbar({
             ))}
           </SelectContent>
         </Select>
+
+        <TagFilterMenu selected={tags} counts={tagCounts} onChange={onTags} disabled={disabled} />
 
         <Select value={sortChoiceValue(sort)} onValueChange={value => onSort(sortOfChoice(value))}>
           <SelectTrigger className="ml-auto h-9 w-auto gap-2 text-sm" aria-label="Sort the list">

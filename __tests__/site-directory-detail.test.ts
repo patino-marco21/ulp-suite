@@ -16,7 +16,7 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-12-01 10:00:00', last_counted_at: '2026-12-05 10:00:00', times_counted: 3, count: 1000, host_count: 800,
   subdomain_count: 200, subdomains: 5, top_subdomains: [{ domain: 'app.corp.example', count: 120 }, { domain: 'm.corp.example', count: 60 }],
   counted_at: '2026-12-05 10:00:00', count_error: null, breakdown: { email: 600, phone: 50, username: 300, other: 50, at: '2026-12-05 10:00:00' },
-  paths: null, category: null, mark: null, ...over,
+  paths: null, category: null, tags: [], mark: null, ...over,
 })
 const mark = (note: string | null): SiteMark => ({ status: 'todo', note, updated_by: 'a@example.test', updated_at: '2026-12-05 10:00:00' })
 const detail = (s: DirectorySite, m: SiteMark | null = null) =>

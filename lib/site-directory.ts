@@ -16,6 +16,8 @@ import {
 } from '@/lib/site-categories-input'
 import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite, type SitePaths } from '@/lib/site-directory-input'
 import { refreshState } from '@/lib/site-directory-state'
+import { emptyTagCounts, isSiteTag, type TagCounts } from '@/lib/site-tags-input'
+import { tagsForHosts } from '@/lib/site-tags'
 
 const SEED_FLAG = 'site_directory_seeded'
 
@@ -239,12 +241,20 @@ export function toSite(r: Row): DirectorySite {
       ? { status: r.mark_status as SiteMarkStatus | null, note: r.mark_note, updated_by: r.mark_by, updated_at: r.mark_at }
       : null,
     category: isSiteCategory(r.category) ? r.category : null,
+    tags: [],
   }
+}
+
+/** Gives each site of a page its tags, read for the whole page in one query (a join would repeat every site once for each tag it has). */
+function withTags(sites: DirectorySite[]): DirectorySite[] {
+  const tags = tagsForHosts(sites.map(s => s.host))
+  for (const site of sites) site.tags = tags.get(site.host) ?? []
+  return sites
 }
 
 export function getSite(host: string): DirectorySite | null {
   const [row] = dbQuery(`SELECT ${COLUMNS} ${FROM} WHERE d.host = ?`, [host]) as Row[]
-  return row ? toSite(row) : null
+  return row ? withTags([toSite(row)])[0] : null
 }
 
 // ── The list ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -277,7 +287,7 @@ function orderBy(sort: SiteSort | null): string {
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, char => `\\${char}`)
 
-type Facet = 'search' | 'rows' | 'mark' | 'category'
+type Facet = 'search' | 'rows' | 'mark' | 'category' | 'tags'
 
 interface Condition {
   facet: Facet
@@ -288,7 +298,7 @@ interface Condition {
 const ALL_CATEGORY_IDS_SQL = SITE_CATEGORY_IDS.map(() => '?').join(',')
 
 /** What a query narrows the list by, one condition per filter that is not "all", tagged with the filter it belongs to. */
-function conditionsOf(query: Pick<DirectoryQuery, 'host' | 'q' | 'rows' | 'mark' | 'category'>): Condition[] {
+export function conditionsOf(query: Pick<DirectoryQuery, 'host' | 'q' | 'rows' | 'mark' | 'category' | 'tags'>): Condition[] {
   const conditions: Condition[] = []
   if (query.host !== null) conditions.push({ facet: 'search', sql: 'd.host = ?', params: [query.host] })
   if (query.q !== '') conditions.push({ facet: 'search', sql: `d.host LIKE ? ESCAPE '\\'`, params: [`%${escapeLike(query.q.toLowerCase())}%`] })
@@ -303,11 +313,15 @@ function conditionsOf(query: Pick<DirectoryQuery, 'host' | 'q' | 'rows' | 'mark'
     const wanted = filterCategories(query.category)
     if (wanted) conditions.push({ facet: 'category', sql: `c.category IN (${wanted.map(() => '?').join(',')})`, params: wanted })
   }
+  // every tag chosen must be on the site: one EXISTS each, so a site with two of three chosen tags is not in the list
+  for (const tag of query.tags) {
+    conditions.push({ facet: 'tags', sql: `EXISTS (SELECT 1 FROM site_tags t WHERE t.host = d.host AND t.tag = ?)`, params: [tag] })
+  }
   return conditions
 }
 
 /** The WHERE of the conditions, leaving out the filter named in `without` (what a chip of that filter counts against). */
-function whereOf(conditions: Condition[], without?: Facet): { sql: string; params: unknown[] } {
+export function whereOf(conditions: Condition[], without?: Facet): { sql: string; params: unknown[] } {
   const kept = conditions.filter(c => c.facet !== without)
   return { sql: kept.length > 0 ? `WHERE ${kept.map(c => c.sql).join(' AND ')}` : '', params: kept.flatMap(c => c.params) }
 }
@@ -344,12 +358,13 @@ export function listSites(query: DirectoryQuery): DirectoryListing {
     `SELECT ${COLUMNS} ${FROM} ${where.sql} ORDER BY ${orderBy(query.sort)} LIMIT ? OFFSET ?`,
     [...where.params, query.limit + 1, query.offset],
   ) as Row[]
-  const sites = rows.slice(0, query.limit).map(toSite)
+  const sites = withTags(rows.slice(0, query.limit).map(toSite))
 
   let total: number | null = null
   let marks: Record<MarkFilter, number> | null = null
   let categories: CategoryCounts | null = null
   let rowsCounts: RowsCounts | null = null
+  let tagCounts: TagCounts | null = null
   if (query.offset === 0) {
     const forMarks = whereOf(conditions, 'mark')
     const markRows = dbQuery(`SELECT COALESCE(m.status, 'none') AS s, count(*) AS n ${FROM} ${forMarks.sql} GROUP BY s`, forMarks.params) as Array<{ s: string; n: number }>
@@ -370,10 +385,19 @@ export function listSites(query: DirectoryQuery): DirectoryListing {
     rowsCounts = { with: byRows.get('with') ?? 0, none: byRows.get('none') ?? 0, all: 0 }
     rowsCounts.all = rowsCounts.with + rowsCounts.none + (byRows.get('unknown') ?? 0)
 
+    // A tag's number is how many sites of the list have it: the list already holds the tags chosen, so choosing one more gives exactly the number it showed
+    // (and a chosen tag shows the list's own total).
+    tagCounts = emptyTagCounts()
+    const byTag = dbQuery(
+      `SELECT t.tag AS s, count(*) AS n FROM site_tags t WHERE t.host IN (SELECT d.host ${FROM} ${where.sql}) GROUP BY t.tag`,
+      where.params,
+    ) as Array<{ s: string; n: number }>
+    for (const { s, n } of byTag) if (isSiteTag(s)) tagCounts[s] = n
+
     total = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n
   }
   return {
-    sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, categories, rows_counts: rowsCounts,
+    sites, next_offset: rows.length > query.limit ? query.offset + query.limit : null, total, marks, categories, rows_counts: rowsCounts, tag_counts: tagCounts,
     refreshed_at: refreshState.lastRefreshedAt,
   }
 }
@@ -453,7 +477,7 @@ export function answerDirectoryList(sp: URLSearchParams): DirectoryReply {
   }
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * POST /api/lookup/categories puts several sites in a category (null takes it off): `{ category, hosts }` the sites named, or `{ category, query, expect }`
@@ -474,7 +498,7 @@ export function answerCategoryBulk(rawBody: unknown, by: string | null): Directo
     const expect = rawBody.expect
     if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
     const query = queryOf(rawBody.query)
-    if (isWholeDirectory(query)) return refused('Narrow the list by a search, a mark, a category or the rows filter first')
+    if (isWholeDirectory(query)) return refused('Narrow the list by a search, a mark, a category, a tag or the rows filter first')
     const outcome = setCategoryForQuery(query, category, by, expect)
     if ('mismatch' in outcome) {
       return refused(`The list changed: ${outcome.mismatch.toLocaleString('en-US')} sites match now, not ${expect.toLocaleString('en-US')}. Nothing was changed.`, 409)
@@ -486,22 +510,26 @@ export function answerCategoryBulk(rawBody: unknown, by: string | null): Directo
   }
 }
 
-/** The list a request names in `query` ({ q, rows, mark, category }), read the way the list's own parameters are. */
-function queryOf(raw: unknown): DirectoryQuery {
+/** The list a request names in `query` ({ q, rows, mark, category, tags }), read the way the list's own parameters are. `tags` is a list of tag ids or the comma-separated text. */
+export function queryOf(raw: unknown): DirectoryQuery {
   const asked = isObject(raw) ? raw : {}
   const params = new URLSearchParams()
   for (const key of ['q', 'rows', 'mark', 'category']) {
     const value = asked[key]
     if (typeof value === 'string') params.set(key, value)
   }
+  const tags = asked.tags
+  if (typeof tags === 'string') params.set('tags', tags)
+  else if (Array.isArray(tags) && tags.every((t): t is string => typeof t === 'string')) params.set('tags', tags.join(','))
   return directoryQueryFromParams(params)
 }
 
-/** A list that is the whole directory: no search, no mark, no category and no rows filter. A change to "everything" is never asked for by one request. */
-const isWholeDirectory = (query: DirectoryQuery) => query.q === '' && query.mark === 'all' && query.category === 'all' && query.rows === 'all'
+/** A list that is the whole directory: no search, no mark, no category, no tag and no rows filter. A change to "everything" is never asked for by one request. */
+export const isWholeDirectory = (query: DirectoryQuery) =>
+  query.q === '' && query.mark === 'all' && query.category === 'all' && query.rows === 'all' && query.tags.length === 0
 
 /** The hosts of a body's `hosts`: at most MAX_HOSTS_PER_REQUEST texts, or an error sentence. */
-function hostsOf(raw: unknown): { ok: true; hosts: string[] } | { ok: false; error: string } {
+export function hostsOf(raw: unknown): { ok: true; hosts: string[] } | { ok: false; error: string } {
   if (!Array.isArray(raw) || raw.length === 0) return { ok: false, error: '"hosts" must be a list of sites' }
   if (raw.length > MAX_HOSTS_PER_REQUEST) return { ok: false, error: `Too many sites (${raw.length}). Maximum is ${MAX_HOSTS_PER_REQUEST} per request.` }
   if (!raw.every((host): host is string => typeof host === 'string' && host !== '')) return { ok: false, error: '"hosts" must be a list of text' }
@@ -521,7 +549,7 @@ export function answerDirectoryRemove(rawBody: unknown): DirectoryReply {
       const expect = rawBody.expect
       if (typeof expect !== 'number' || !Number.isInteger(expect) || expect < 0) return refused('"expect" must be the number of sites the person was shown')
       const query = queryOf(rawBody.query)
-      if (isWholeDirectory(query)) return refused('Narrow the list first: a search, a mark, a category or the rows filter')
+      if (isWholeDirectory(query)) return refused('Narrow the list first: a search, a mark, a category, a tag or the rows filter')
       const outcome = removeSitesForQuery(query, expect)
       if ('mismatch' in outcome) {
         return refused(`The list changed: ${outcome.mismatch.toLocaleString('en-US')} sites match now, not ${expect.toLocaleString('en-US')}. Nothing was removed.`, 409)

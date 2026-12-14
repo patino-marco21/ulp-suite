@@ -3,6 +3,7 @@
 import { memo, useState, type ReactNode } from "react"
 import { AlertTriangle, ChevronDown, ChevronUp, Trash2 } from "lucide-react"
 import { CategoryPicker, CategoryPillButton } from "@/components/category-picker"
+import { RowTags } from "@/components/tag-menu"
 import { fmt } from "@/components/site-count-row"
 import { SiteLink } from "@/components/site-link"
 import { SiteMarkCell, SiteNoteLine, STATUS_STYLE } from "@/components/site-mark-cell"
@@ -67,6 +68,7 @@ export const SiteDirectoryRow = memo(function SiteDirectoryRow({
             <SiteLink host={site.host} />
           </span>
           <SiteNoteLine host={site.host} mark={mark} onChange={patch => onMarkChange(site.host, patch)} />
+          <RowTags tags={site.tags} />
           {result.error && (
             <span className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3 shrink-0" />{result.error}
