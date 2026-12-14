@@ -126,7 +126,7 @@ describe('a group chosen as a whole', () => {
     changeSiteTags('a.example', ['whale_otc', 'whale_custody', 'status_closed'], [], null) // two wealthy-holder tags: counts once
     changeSiteTags('b.example', ['whale_funds'], [], null)
     changeSiteTags('c.example', ['status_closed'], [], null)
-    changeSiteTags('e.example', ['whale_listed', 'era_pioneer'], [], null)
+    changeSiteTags('e.example', ['whale_games', 'era_pioneer'], [], null)
   }
 
   test('"group:wealth" keeps the sites that have at least one tag of that group', () => {
