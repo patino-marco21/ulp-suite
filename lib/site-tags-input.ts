@@ -46,7 +46,7 @@ export const SITE_TAGS = [
   { id: 'whale_otc', label: 'OTC & large trades', group: 'wealth' },
   { id: 'whale_custody', label: 'Wallets & custody', group: 'wealth' },
   { id: 'whale_securities', label: 'Early securities', group: 'wealth' },
-  { id: 'whale_general', label: 'Investor & general sites', group: 'wealth' },
+  { id: 'whale_general', label: 'Investor & finance sites', group: 'wealth' },
   { id: 'whale_trackers', label: 'Trackers & market data', group: 'wealth' },
   { id: 'whale_funds', label: 'Funds & investors', group: 'wealth' },
   { id: 'whale_lending', label: 'Lending against holdings', group: 'wealth' },
