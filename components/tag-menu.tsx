@@ -77,8 +77,8 @@ export function RowTags({ tags }: { tags: readonly SiteTag[] }) {
 
 const item = "flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
 
-/** The groups in two columns, so every tag is in view at once on a laptop: what it is and who used it on the left, the early-crypto lists and the status on the right. */
-const COLUMNS: ReadonlyArray<readonly SiteTagGroup[]> = [["kind", "wealth"], ["era", "status", "failure"]]
+/** The groups in two columns of about the same length, so every tag is in view at once on a laptop: what it is and the early-crypto lists on the left, the status, the failure and who used it on the right. */
+const COLUMNS: ReadonlyArray<readonly SiteTagGroup[]> = [["kind", "era"], ["status", "failure", "wealth"]]
 
 interface TagGridProps {
   /** One entry of a group: what it looks like and what a click does. */

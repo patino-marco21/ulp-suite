@@ -4,9 +4,9 @@ import {
 } from '@/lib/site-tags-input'
 
 describe('the tag list', () => {
-  test('has 24 tags, each id once, each in a group that exists, and every group has one', () => {
-    expect(SITE_TAGS).toHaveLength(24)
-    expect(new Set(SITE_TAG_IDS).size).toBe(24)
+  test('has 29 tags, each id once, each in a group that exists, and every group has one', () => {
+    expect(SITE_TAGS).toHaveLength(29)
+    expect(new Set(SITE_TAG_IDS).size).toBe(29)
     const groups = SITE_TAG_GROUPS.map(g => g.id)
     for (const tag of SITE_TAGS) expect(groups, tag.id).toContain(tag.group)
     for (const g of groups) expect(tagsOfGroup(g).length, g).toBeGreaterThan(0)
@@ -54,7 +54,7 @@ describe('tags in a request', () => {
 
   test('every tag has a count slot, all zero to start', () => {
     const counts = emptyTagCounts()
-    expect(Object.keys(counts)).toHaveLength(24)
+    expect(Object.keys(counts)).toHaveLength(29)
     expect(Object.values(counts).every(n => n === 0)).toBe(true)
   })
 })
