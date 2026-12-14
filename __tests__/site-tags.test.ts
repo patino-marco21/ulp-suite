@@ -120,6 +120,69 @@ describe('tags on the list', () => {
   })
 })
 
+describe('a group chosen as a whole', () => {
+  const seedGroups = () => {
+    add({ 'a.example': 9, 'b.example': 8, 'c.example': 7, 'd.example': 6, 'e.example': 0 })
+    changeSiteTags('a.example', ['whale_otc', 'whale_custody', 'status_closed'], [], null) // two wealthy-holder tags: counts once
+    changeSiteTags('b.example', ['whale_funds'], [], null)
+    changeSiteTags('c.example', ['status_closed'], [], null)
+    changeSiteTags('e.example', ['whale_listed', 'era_pioneer'], [], null)
+  }
+
+  test('"group:wealth" keeps the sites that have at least one tag of that group', () => {
+    seedGroups()
+    expect(hosts('tags=group:wealth')).toEqual(['a.example', 'b.example', 'e.example'])
+    expect(hosts('tags=group:status')).toEqual(['a.example', 'c.example'])
+    expect(hosts('tags=group:failure')).toEqual([])
+  })
+
+  test('a group and a tag together both have to hold', () => {
+    seedGroups()
+    expect(hosts('tags=group:wealth,status_closed')).toEqual(['a.example'])
+    expect(hosts('tags=group:wealth,group:status')).toEqual(['a.example'])
+    expect(hosts('tags=group:wealth,group:era')).toEqual(['e.example'])
+  })
+
+  test('a group heading shows how many sites of the list have any tag of it, a site with two tags once', () => {
+    seedGroups()
+    const first = listSites(query('limit=1'))
+    expect(first.tag_group_counts).toEqual({ kind: 0, era: 1, status: 2, failure: 0, wealth: 3 })
+    expect(first.tag_counts!.whale_otc).toBe(1)
+    expect(listSites(query('rows=with&limit=1')).tag_group_counts!.wealth).toBe(2) // e.example has no rows
+  })
+
+  test('every group heading shows the number of sites the list holds once it is chosen, whatever else is chosen', () => {
+    seedGroups()
+    for (const base of ['', 'rows=with', 'tags=status_closed', 'tags=group:era', 'q=a.example']) {
+      const counts = listSites(query(`${base}&limit=1`)).tag_group_counts!
+      for (const group of ['kind', 'era', 'status', 'failure', 'wealth']) {
+        const chosen = base.includes('tags=') ? `${base},group:${group}` : `${base}&tags=group:${group}`
+        expect(listSites(query(`${chosen}&limit=1`)).total, `group ${group} under "${base}"`).toBe(counts[group as keyof typeof counts])
+      }
+    }
+  })
+
+  test('only the first page carries the group counts', () => {
+    seedGroups()
+    expect(listSites(query('limit=1')).tag_group_counts).not.toBeNull()
+    expect(listSites(query('offset=1&limit=1')).tag_group_counts).toBeNull()
+  })
+
+  test('the other chips count under a group chosen, and a change of the whole list reaches exactly its sites', () => {
+    seedGroups()
+    expect(listSites(query('tags=group:wealth&limit=1')).rows_counts).toEqual({ with: 2, none: 1, all: 3 })
+    expect(changeTagsForQuery(query('tags=group:wealth'), ['tool_tax'], [], null, 2)).toEqual({ mismatch: 3 })
+    expect(changeTagsForQuery(query('tags=group:wealth'), ['tool_tax'], [], null, 3)).toEqual({ changed: 3 })
+    expect(hosts('tags=tool_tax')).toEqual(['a.example', 'b.example', 'e.example'])
+  })
+
+  test('a request body may name a group: the whole directory is still never one request', () => {
+    seedGroups()
+    expect(answerTagBulk({ add: ['tool_tax'], query: { tags: ['group:wealth'] }, expect: 3 }, null)).toMatchObject({ status: 200, json: { changed: 3 } })
+    expect(answerTagBulk({ add: ['tool_tax'], query: { tags: 'group:nonsense' }, expect: 5 }, null).status).toBe(400)
+  })
+})
+
 describe('changing the tags of many sites', () => {
   test('by hosts: adds and takes off on the sites that are in the directory, and counts them', () => {
     add({ 'a.example': 5, 'b.example': 4 })

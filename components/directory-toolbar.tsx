@@ -8,7 +8,7 @@ import { MARK_FILTERS, MARK_FILTER_LABELS, type MarkFilter } from "@/lib/site-ma
 import { SORT_CHOICES, sortChoiceValue, sortOfChoice } from "@/lib/site-directory-input"
 import type { SiteSort } from "@/lib/site-counts-input"
 import { TagFilterMenu } from "@/components/tag-menu"
-import type { SiteTag, TagCounts } from "@/lib/site-tags-input"
+import type { TagCounts, TagFilterItem, TagGroupCounts } from "@/lib/site-tags-input"
 
 interface DirectoryToolbarProps {
   search: string
@@ -19,9 +19,10 @@ interface DirectoryToolbarProps {
   mark: MarkFilter
   markCounts: Record<MarkFilter, number>
   onMark: (next: MarkFilter) => void
-  tags: readonly SiteTag[]
+  tags: readonly TagFilterItem[]
   tagCounts: TagCounts | null
-  onTags: (next: SiteTag[]) => void
+  tagGroupCounts: TagGroupCounts | null
+  onTags: (next: TagFilterItem[]) => void
   sort: SiteSort | null
   onSort: (next: SiteSort | null) => void
   disabled: boolean
@@ -32,7 +33,7 @@ interface DirectoryToolbarProps {
  * the page; what the list is narrowed by is named in the bar under it (DirectorySelectionBar).
  */
 export function DirectoryToolbar({
-  search, onSearch, rows, rowsCounts, onRows, mark, markCounts, onMark, tags, tagCounts, onTags, sort, onSort, disabled,
+  search, onSearch, rows, rowsCounts, onRows, mark, markCounts, onMark, tags, tagCounts, tagGroupCounts, onTags, sort, onSort, disabled,
 }: DirectoryToolbarProps) {
   return (
     <div className="space-y-2 border-b px-6 py-3">
@@ -80,7 +81,7 @@ export function DirectoryToolbar({
           </SelectContent>
         </Select>
 
-        <TagFilterMenu selected={tags} counts={tagCounts} onChange={onTags} disabled={disabled} />
+        <TagFilterMenu selected={tags} counts={tagCounts} groupCounts={tagGroupCounts} onChange={onTags} disabled={disabled} />
 
         <Select value={sortChoiceValue(sort)} onValueChange={value => onSort(sortOfChoice(value))}>
           <SelectTrigger className="ml-auto h-9 w-auto gap-2 text-sm" aria-label="Sort the list">

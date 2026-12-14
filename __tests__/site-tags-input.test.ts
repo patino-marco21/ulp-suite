@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import {
+  groupFilter, groupOfFilter, isGroupFilter, tagFilterLabel, emptyTagGroupCounts,
   SITE_TAGS, SITE_TAG_GROUPS, SITE_TAG_IDS, TAGS_SHOWN_ON_ROW, emptyTagCounts, isSiteTag, orderedTags, tagBulkSentence, tagGroup, tagLabel, tagsFromParam, tagsOfGroup, tagsToParam,
 } from '@/lib/site-tags-input'
 
@@ -56,6 +57,31 @@ describe('tags in a request', () => {
     const counts = emptyTagCounts()
     expect(Object.keys(counts)).toHaveLength(35)
     expect(Object.values(counts).every(n => n === 0)).toBe(true)
+  })
+})
+
+describe('group filters in a request', () => {
+  test('a group is written group:<id>; known groups are read, unknown ones dropped', () => {
+    expect(groupFilter('wealth')).toBe('group:wealth')
+    expect(isGroupFilter('group:wealth')).toBe(true)
+    expect(isGroupFilter('status_closed')).toBe(false)
+    expect(groupOfFilter('group:era')).toBe('era')
+    expect(tagsFromParam('group:wealth,group:nonsense,group:')).toEqual(['group:wealth'])
+  })
+
+  test('the groups come first in the menu order, then the tags in the list order, each once', () => {
+    expect(tagsFromParam('status_closed,group:wealth,tool_tax,group:kind,group:wealth')).toEqual(['group:kind', 'group:wealth', 'tool_tax', 'status_closed'])
+    expect(tagsToParam(['status_closed', 'group:wealth'])).toBe('group:wealth,status_closed')
+    expect(tagsFromParam(tagsToParam(['status_closed', 'group:wealth']))).toEqual(['group:wealth', 'status_closed'])
+  })
+
+  test('a group is named for the bar above the list, a tag as before', () => {
+    expect(tagFilterLabel('group:wealth')).toBe('Wealthy-holder use: any')
+    expect(tagFilterLabel('status_closed')).toBe('Tag: Closed')
+  })
+
+  test('every group has a count slot, all zero to start', () => {
+    expect(Object.keys(emptyTagGroupCounts()).sort()).toEqual(['era', 'failure', 'kind', 'status', 'wealth'])
   })
 })
 

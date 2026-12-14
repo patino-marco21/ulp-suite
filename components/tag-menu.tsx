@@ -4,7 +4,8 @@ import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 
 import { Check, ChevronDown, Tag as TagIcon, X } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
-  SITE_TAGS, SITE_TAG_GROUPS, TAGS_SHOWN_ON_ROW, tagGroup, tagLabel, tagsOfGroup, type SiteTag, type SiteTagGroup, type TagCounts,
+  SITE_TAGS, SITE_TAG_GROUPS, TAGS_SHOWN_ON_ROW, groupFilter, tagGroup, tagLabel, tagsOfGroup,
+  type SiteTag, type SiteTagGroup, type TagCounts, type TagFilterItem, type TagGroupCounts,
 } from "@/lib/site-tags-input"
 
 /** The dot in front of a tag, so the group can be told at a glance; the word is always beside it (colour is never the only signal). */
@@ -77,6 +78,7 @@ export function RowTags({ tags }: { tags: readonly SiteTag[] }) {
 
 const item = "flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
 
+
 /** The groups in two columns of about the same length, so every tag is in view at once on a laptop: what it is, the early-crypto lists and the status on the left, the failure and how wealthy holders used it on the right. */
 const COLUMNS: ReadonlyArray<readonly SiteTagGroup[]> = [["kind", "era", "status"], ["failure", "wealth"]]
 
@@ -85,9 +87,11 @@ interface TagGridProps {
   renderTag: (tag: SiteTag) => ReactNode
   /** The tags to offer; every tag when not given. */
   offer?: readonly SiteTag[]
+  /** The heading of a group when it is more than a label (the Tags filter makes it a button that chooses the whole group); a plain label when not given. */
+  renderHeading?: (group: (typeof SITE_TAG_GROUPS)[number]) => ReactNode
 }
 
-function TagGrid({ renderTag, offer }: TagGridProps) {
+function TagGrid({ renderTag, offer, renderHeading }: TagGridProps) {
   const offered = (group: SiteTagGroup) => tagsOfGroup(group).filter(tag => !offer || offer.includes(tag))
   return (
     <div className="grid grid-cols-2 gap-x-3">
@@ -99,7 +103,9 @@ function TagGrid({ renderTag, offer }: TagGridProps) {
             const group = SITE_TAG_GROUPS.find(g => g.id === id)!
             return (
               <div key={id} role="group" aria-label={group.label} className="pb-1">
-                <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground" title={group.hint}>{group.label}</p>
+                {renderHeading ? renderHeading(group) : (
+                  <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground" title={group.hint}>{group.label}</p>
+                )}
                 {tags.map(tag => renderTag(tag))}
               </div>
             )
@@ -111,15 +117,21 @@ function TagGrid({ renderTag, offer }: TagGridProps) {
 }
 
 interface TagFilterBodyProps {
-  selected: readonly SiteTag[]
+  /** What the list is narrowed by: tags, and groups (written `group:<id>`). */
+  selected: readonly TagFilterItem[]
   /** How many sites of the list have each tag: null before the first answer. */
   counts: TagCounts | null
-  onChange: (next: SiteTag[]) => void
+  /** How many sites of the list have at least one tag of each group: null before the first answer. */
+  groupCounts: TagGroupCounts | null
+  onChange: (next: TagFilterItem[]) => void
 }
 
-/** What the Tags menu holds: a line saying what choosing does, and every tag under its group with the number of sites of the list that have it. */
-export function TagFilterBody({ selected, counts, onChange }: TagFilterBodyProps) {
-  const toggle = (tag: SiteTag) => onChange(selected.includes(tag) ? selected.filter(t => t !== tag) : [...selected, tag])
+/**
+ * What the Tags menu holds: a line saying what choosing does, and every tag under its group with the number of sites of the list that have it. A group's
+ * heading is a button too: it chooses every site that has at least one tag of the group, with the number of those sites beside it.
+ */
+export function TagFilterBody({ selected, counts, groupCounts, onChange }: TagFilterBodyProps) {
+  const toggle = (item: TagFilterItem) => onChange(selected.includes(item) ? selected.filter(t => t !== item) : [...selected, item])
   return (
     <>
       <div className="flex items-center justify-between border-b px-3 py-2">
@@ -135,6 +147,28 @@ export function TagFilterBody({ selected, counts, onChange }: TagFilterBodyProps
       </div>
       <div className="max-h-[min(34rem,75vh)] overflow-y-auto p-1.5" role="menu">
         <TagGrid
+          renderHeading={group => {
+            const filter = groupFilter(group.id)
+            const on = selected.includes(filter)
+            const count = groupCounts?.[group.id] ?? 0
+            return (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={on}
+                aria-label={`${group.label}: every site with any of its tags`}
+                title={`${group.hint}. Click to show every site that has any tag of this group.`}
+                onClick={() => toggle(filter)}
+                className={`${item} mt-1 text-[11px] font-semibold uppercase tracking-wider ${on ? "text-foreground" : "text-muted-foreground"}`}
+              >
+                <span aria-hidden className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border ${on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"}`}>
+                  {on && <Check className="h-3 w-3" />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                <span className={`tabular-nums text-xs font-normal normal-case tracking-normal ${count === 0 ? "text-muted-foreground/50" : "text-muted-foreground"}`}>{count.toLocaleString()}</span>
+              </button>
+            )
+          }}
           renderTag={tag => {
             const on = selected.includes(tag)
             const count = counts?.[tag] ?? 0
@@ -163,7 +197,7 @@ interface TagFilterMenuProps extends TagFilterBodyProps {
  * The Tags button of the toolbar and its menu. Tags are chosen together (a site must have all of them) and the menu stays open while they are, so a second tag
  * is one more click.
  */
-export function TagFilterMenu({ selected, counts, onChange, disabled = false }: TagFilterMenuProps) {
+export function TagFilterMenu({ selected, counts, groupCounts, onChange, disabled = false }: TagFilterMenuProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -180,7 +214,7 @@ export function TagFilterMenu({ selected, counts, onChange, disabled = false }: 
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[36rem] p-0">
-        <TagFilterBody selected={selected} counts={counts} onChange={onChange} />
+        <TagFilterBody selected={selected} counts={counts} groupCounts={groupCounts} onChange={onChange} />
       </PopoverContent>
     </Popover>
   )

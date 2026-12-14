@@ -79,20 +79,55 @@ export function orderedTags(values: Iterable<unknown>): SiteTag[] {
   return SITE_TAG_IDS.filter(id => wanted.has(id))
 }
 
-/** The tags a list request asks for, from a comma-separated parameter (`tags=status_closed,era_pioneer`): the ones it knows, in the list's order. */
-export function tagsFromParam(value: string | null | undefined): SiteTag[] {
-  if (!value) return []
-  return orderedTags(value.split(',').map(part => part.trim()))
+/**
+ * What the Tags menu can narrow the list by: one tag (the site has it), or a whole group (the site has at least one tag of that group), written
+ * `group:wealth` in a request like the category list's `group:crypto`. Several choices all have to hold, so "any wealthy-holder tag" and "Closed" together
+ * give the closed sites that wealthy holders used.
+ */
+export type TagFilterItem = SiteTag | `group:${SiteTagGroup}`
+
+export const groupFilter = (group: SiteTagGroup): TagFilterItem => `group:${group}`
+
+export const isGroupFilter = (item: TagFilterItem): item is `group:${SiteTagGroup}` => item.startsWith('group:')
+
+/** The group a group filter stands for. */
+export const groupOfFilter = (item: `group:${SiteTagGroup}`): SiteTagGroup => item.slice('group:'.length) as SiteTagGroup
+
+const isGroupId = (value: unknown): value is SiteTagGroup => SITE_TAG_GROUPS.some(g => g.id === value)
+
+/** The filter items in the order a request writes them: the groups in the menu's order, then the tags in the list's. Anything that is neither is dropped, and each item stays once. */
+export function orderedTagFilters(values: Iterable<unknown>): TagFilterItem[] {
+  const wanted = new Set(values)
+  return [...SITE_TAG_GROUPS.map(g => groupFilter(g.id)).filter(item => wanted.has(item)), ...SITE_TAG_IDS.filter(id => wanted.has(id))]
 }
 
-/** The parameter for a set of tags; empty for none, so the list request carries nothing when no tag is chosen. */
-export const tagsToParam = (tags: readonly SiteTag[]): string => orderedTags(tags).join(',')
+/** The tags and groups a list request asks for, from a comma-separated parameter (`tags=group:wealth,status_closed`): the ones it knows, in a fixed order. */
+export function tagsFromParam(value: string | null | undefined): TagFilterItem[] {
+  if (!value) return []
+  return orderedTagFilters(value.split(',').map(part => part.trim()).filter(part => isSiteTag(part) || (part.startsWith('group:') && isGroupId(part.slice('group:'.length)))))
+}
+
+/** The parameter for a set of filter items; empty for none, so the list request carries nothing when nothing is chosen. */
+export const tagsToParam = (items: readonly TagFilterItem[]): string => orderedTagFilters(items).join(',')
+
+/** What a filter item is called where it is named (the bar above the list). */
+export function tagFilterLabel(item: TagFilterItem): string {
+  if (!isGroupFilter(item)) return `Tag: ${tagLabel(item)}`
+  return `${SITE_TAG_GROUPS.find(g => g.id === groupOfFilter(item))!.label}: any`
+}
 
 /** The number each tag shows in the menu: how many sites the list holds that have it (see listSites). */
 export type TagCounts = Record<SiteTag, number>
 
 export function emptyTagCounts(): TagCounts {
   return Object.fromEntries(SITE_TAG_IDS.map(id => [id, 0])) as TagCounts
+}
+
+/** The number each group heading shows in the menu: how many sites of the list have at least one tag of the group. */
+export type TagGroupCounts = Record<SiteTagGroup, number>
+
+export function emptyTagGroupCounts(): TagGroupCounts {
+  return Object.fromEntries(SITE_TAG_GROUPS.map(g => [g.id, 0])) as TagGroupCounts
 }
 
 /** The chips a row shows before "+N more": enough to read, few enough that a row stays one tidy line under the site's name. */
