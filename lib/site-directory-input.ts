@@ -8,6 +8,7 @@
 import type { SiteCount, SiteSort, SiteSortKey } from '@/lib/site-counts-input'
 import { MARK_FILTERS, type MarkFilter, type SiteMark } from '@/lib/site-marks-input'
 import { isCategoryFilter, isRowsFilter, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory } from '@/lib/site-categories-input'
+import { tagsFromParam, tagsToParam, type SiteTag, type TagCounts } from '@/lib/site-tags-input'
 
 /** Sites in one page of the list: the page asks for no more and the server never sends more. */
 export const DIRECTORY_PAGE_SIZE = 200
@@ -60,6 +61,8 @@ export interface DirectorySite {
   mark: SiteMark | null
   /** The category the site was sorted into; null when it has none ("not sorted yet"). */
   category: SiteCategory | null
+  /** Its tags, in the list's order (lib/site-tags-input.ts); none for a site with no tag. */
+  tags: SiteTag[]
 }
 
 export interface DirectoryListing {
@@ -75,6 +78,8 @@ export interface DirectoryListing {
   marks: Record<MarkFilter, number> | null
   categories: CategoryCounts | null
   rows_counts: RowsCounts | null
+  /** How many sites of the list have each tag; null after the first page. A tag chosen as well narrows the list to the sites that have all of them. */
+  tag_counts: TagCounts | null
   /** When the refresh last finished in this process (ISO), null if it has not. The page offers a reload when it moves. */
   refreshed_at: string | null
 }
@@ -93,6 +98,8 @@ export interface DirectoryQuery {
   /** The sites with rows, with none, or all. A request that does not say gets all, as before; the page asks for the sites with rows. */
   rows: RowsFilter
   category: CategoryFilter
+  /** Tags the sites must ALL have (none: no tag filter). */
+  tags: readonly SiteTag[]
   /** One exact host (the page re-reads a single row with it). */
   host: string | null
   offset: number
@@ -119,6 +126,7 @@ export function directoryQueryFromParams(sp: URLSearchParams): DirectoryQuery {
     mark: (MARK_FILTERS as readonly string[]).includes(mark) ? (mark as MarkFilter) : 'all',
     rows: isRowsFilter(rows) ? rows : 'all',
     category: isCategoryFilter(category) ? category : 'all',
+    tags: tagsFromParam(sp.get('tags')),
     host: host === '' ? null : host,
     offset: Math.max(0, Math.floor(Number(sp.get('offset'))) || 0),
     limit: asked > 0 ? Math.min(asked, DIRECTORY_PAGE_SIZE) : DIRECTORY_PAGE_SIZE,
@@ -132,6 +140,7 @@ export function directoryParams(query: {
   mark: MarkFilter
   rows?: RowsFilter
   category?: CategoryFilter
+  tags?: readonly SiteTag[]
   host?: string
   offset?: number
   limit?: number
@@ -145,6 +154,7 @@ export function directoryParams(query: {
   if (query.mark !== 'all') ps.set('mark', query.mark)
   if (query.rows && query.rows !== 'all') ps.set('rows', query.rows)
   if (query.category && query.category !== 'all') ps.set('category', query.category)
+  if (query.tags && query.tags.length > 0) ps.set('tags', tagsToParam(query.tags))
   if (query.host) ps.set('host', query.host)
   if (query.offset) ps.set('offset', String(query.offset))
   if (query.limit) ps.set('limit', String(query.limit))

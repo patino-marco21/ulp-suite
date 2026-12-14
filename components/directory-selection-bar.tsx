@@ -1,9 +1,11 @@
 "use client"
 
-import { ChevronDown, FolderInput, Trash2, X } from "lucide-react"
+import { ChevronDown, FolderInput, Tag as TagIcon, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CategoryPicker } from "@/components/category-picker"
+import { TagPicker, type TagPickMode } from "@/components/tag-menu"
 import type { SiteCategory } from "@/lib/site-categories-input"
+import type { SiteTag } from "@/lib/site-tags-input"
 
 /** What narrows the list, named: it comes off with a click. */
 export interface FilterTagInfo {
@@ -44,6 +46,8 @@ interface DirectorySelectionBarProps {
   onSelectAllMatching: () => void
   onClear: () => void
   onMove: (category: SiteCategory | null) => void
+  /** Puts a tag on the selected sites, or takes it off them. */
+  onTag: (tag: SiteTag, mode: TagPickMode) => void
   onRemove: () => void
 }
 
@@ -57,7 +61,7 @@ const sitesWord = (n: number) => `${n.toLocaleString()} site${n === 1 ? "" : "s"
  * however far down the selection was made, and it never acts at once: Move opens the category menu, Remove asks first.
  */
 export function DirectorySelectionBar({
-  count, matching, total, loaded, canSelectAllMatching, busy, tags, onClearTags, onSelectAllMatching, onClear, onMove, onRemove,
+  count, matching, total, loaded, canSelectAllMatching, busy, tags, onClearTags, onSelectAllMatching, onClear, onMove, onTag, onRemove,
 }: DirectorySelectionBarProps) {
   return (
     <div className="sticky top-[65px] z-20 h-14 bg-background py-1.5" role="region" aria-label="Selected sites">
@@ -69,7 +73,7 @@ export function DirectorySelectionBar({
             <button type="button" className="text-xs underline underline-offset-2 hover:text-foreground" onClick={onClearTags}>Clear filters</button>
           )}
           <span className="flex-1" />
-          <span className="hidden text-xs xl:inline">Tick sites to move them to another category or remove them.</span>
+          <span className="hidden text-xs xl:inline">Tick sites to move them to another category, tag them or remove them.</span>
         </div>
       ) : (
         <div className="flex h-full items-center gap-2 rounded-lg border bg-card px-3 shadow-md">
@@ -79,6 +83,11 @@ export function DirectorySelectionBar({
               <FolderInput className="h-4 w-4" aria-hidden />Move to category<ChevronDown className="h-3.5 w-3.5" aria-hidden />
             </Button>
           </CategoryPicker>
+          <TagPicker title={`Tag ${sitesWord(count)}`} allowRemove onPick={onTag}>
+            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={busy}>
+              <TagIcon className="h-4 w-4" aria-hidden />Tag<ChevronDown className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </TagPicker>
           <Button size="sm" variant="outline" className="h-8 gap-1.5 border-red-500/40 text-red-500 hover:bg-red-500/10 hover:text-red-500" disabled={busy} onClick={onRemove}>
             <Trash2 className="h-4 w-4" aria-hidden />Remove
           </Button>

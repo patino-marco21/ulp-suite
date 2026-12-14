@@ -26,6 +26,8 @@ import { MARK_FILTER_LABELS, type MarkFilter, type SiteMark, type SiteMarkPatch 
 import {
   categoryFilterLabel, categoryLabel, emptyCategoryCounts, type CategoryCounts, type CategoryFilter, type RowsCounts, type RowsFilter, type SiteCategory,
 } from "@/lib/site-categories-input"
+import type { TagPickMode } from "@/components/tag-menu"
+import { tagLabel, type SiteTag, type TagCounts } from "@/lib/site-tags-input"
 
 const SESSION_EXPIRED = "Your session has expired. Sign in again, then reload."
 const ZERO_CHIPS: Record<MarkFilter, number> = { all: 0, done: 0, skip: 0, todo: 0, none: 0 }
@@ -80,6 +82,7 @@ interface DirectoryRowItemProps {
   onSelect: (host: string, range: boolean) => void
   onMarkChange: (host: string, patch: SiteMarkPatch) => Promise<boolean> | void
   onCategoryChange: (host: string, category: SiteCategory | null) => void
+  onTagsChange: (host: string, add: SiteTag[], remove: SiteTag[]) => void
   onRemove: (host: string) => void
   onOpen: (host: string) => void
   onBreakdown: (host: string) => void
@@ -89,7 +92,7 @@ interface DirectoryRowItemProps {
 
 /** Memoised: the list is endless and can hold thousands of rows, and a poll of the status, a click on another row or a page appended must not render them all. */
 const DirectoryRowItem = memo(function DirectoryRowItem({
-  site, mark, selected, ui, onSelect, onMarkChange, onCategoryChange, onRemove, onOpen, onBreakdown, onPaths, onRecount,
+  site, mark, selected, ui, onSelect, onMarkChange, onCategoryChange, onTagsChange, onRemove, onOpen, onBreakdown, onPaths, onRecount,
 }: DirectoryRowItemProps) {
   const detail = useMemo(() => (
     <SiteDirectoryDetail
@@ -97,12 +100,13 @@ const DirectoryRowItem = memo(function DirectoryRowItem({
       mark={mark}
       ui={ui}
       onMarkChange={patch => onMarkChange(site.host, patch)}
+      onTagsChange={(add, remove) => onTagsChange(site.host, add, remove)}
       onBreakdown={() => onBreakdown(site.host)}
       onPaths={() => onPaths(site.host)}
       onRecount={() => onRecount(site.host)}
       onRemove={() => onRemove(site.host)}
     />
-  ), [site, mark, ui, onMarkChange, onBreakdown, onPaths, onRecount, onRemove])
+  ), [site, mark, ui, onMarkChange, onTagsChange, onBreakdown, onPaths, onRecount, onRemove])
   return (
     <SiteDirectoryRow
       site={site}
@@ -136,6 +140,7 @@ export default function SiteDirectoryPage() {
   const [chips, setChips] = useState<Record<MarkFilter, number> | null>(null)
   const [categoryChips, setCategoryChips] = useState<CategoryCounts | null>(null)
   const [rowsChips, setRowsChips] = useState<RowsCounts | null>(null)
+  const [tagChips, setTagChips] = useState<TagCounts | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -146,6 +151,7 @@ export default function SiteDirectoryPage() {
   // A site counted at none has nothing in it, so the list starts with the sites that have rows; "No rows" and "All" are one click away.
   const [rowsFilter, setRowsFilter] = useState<RowsFilter>("with")
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all")
+  const [tagFilter, setTagFilter] = useState<SiteTag[]>([])
   const [search, setSearch] = useState("")
   const [applied, setApplied] = useState("")
   const [status, setStatus] = useState<DirectoryStatus | null>(null)
@@ -187,8 +193,8 @@ export default function SiteDirectoryPage() {
 
   /** The list as the server is told about it when a whole list is the target (move all, remove all). */
   const listQuery = useMemo(
-    () => ({ q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter }),
-    [applied, rowsFilter, markFilter, categoryFilter],
+    () => ({ q: applied, rows: rowsFilter, mark: markFilter, category: categoryFilter, tags: tagFilter }),
+    [applied, rowsFilter, markFilter, categoryFilter, tagFilter],
   )
 
   const clearSelection = useCallback(() => {
@@ -209,7 +215,7 @@ export default function SiteDirectoryPage() {
     setMoreError(null)
     setLoadError(null)
     clearSelection()
-    const base = directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter })
+    const base = directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter, tags: tagFilter })
     shownQueryRef.current = base.toString()
     try {
       const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${base.toString()}`, { signal: controller.signal })
@@ -221,6 +227,7 @@ export default function SiteDirectoryPage() {
       setChips(json.marks ?? null)
       setCategoryChips(json.categories ?? null)
       setRowsChips(json.rows_counts ?? null)
+      setTagChips(json.tag_counts ?? null)
       setLoadedRefreshedAt(json.refreshed_at ?? null)
       marksStore.adopt(marksOf(json.sites), true)
       scrollListToTop(listBoxRef.current)
@@ -231,7 +238,7 @@ export default function SiteDirectoryPage() {
     } finally {
       if (id === searchRef.current) setLoading(false)
     }
-  }, [sort, applied, markFilter, rowsFilter, categoryFilter, marksStore, clearSelection])
+  }, [sort, applied, markFilter, rowsFilter, categoryFilter, tagFilter, marksStore, clearSelection])
   useEffect(() => { void load() }, [load])
 
   const loadMore = useCallback(async () => {
@@ -310,17 +317,18 @@ export default function SiteDirectoryPage() {
   // ── Edits that change a row on screen and nothing else ──
   const refreshChips = useCallback(async () => {
     try {
-      const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter, limit: 1 }).toString()}`)
+      const json = await getJson<Partial<DirectoryListing>>(`/api/lookup/directory?${directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter, tags: tagFilter, limit: 1 }).toString()}`)
       if (json.success) {
         setChips(json.marks ?? null)
         setCategoryChips(json.categories ?? null)
         setRowsChips(json.rows_counts ?? null)
+        setTagChips(json.tag_counts ?? null)
         setTotal(json.total ?? null)
       }
     } catch {
       // the chips keep their numbers until the next load
     }
-  }, [sort, applied, markFilter, rowsFilter, categoryFilter])
+  }, [sort, applied, markFilter, rowsFilter, categoryFilter, tagFilter])
   const refreshChipsRef = useRef(refreshChips)
   useEffect(() => { refreshChipsRef.current = refreshChips }, [refreshChips])
 
@@ -382,6 +390,22 @@ export default function SiteDirectoryPage() {
       toast({ title: "The category was not saved", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
     }
   }, [toast, undoAction])
+
+  // Tags of one site: the row shows the change at once, takes the answer's tags when it comes, and puts the old ones back with a message if the save fails.
+  const onTagsChange = useCallback(async (host: string, add: SiteTag[], remove: SiteTag[]) => {
+    const before = rowsRef.current.find(s => s.host === host)?.tags ?? []
+    const show = (tags: SiteTag[]) => setRows(prev => prev.map(s => (s.host === host ? { ...s, tags } : s)))
+    show([...before.filter(t => !remove.includes(t)), ...add.filter(t => !before.includes(t))])
+    try {
+      const json = await getJson<{ tags?: SiteTag[] }>("/api/lookup/tags", sendJson("PUT", { host, add, remove }))
+      if (!json.success || !json.tags) throw new Error(json.error || "The tags were not saved")
+      show(json.tags)
+      void refreshChipsRef.current()
+    } catch (err) {
+      show(before)
+      toast({ title: "The tags were not saved", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    }
+  }, [toast])
 
   // ── The selection ──
   const allLoadedSelected = rows.length > 0 && rows.every(s => selected.has(s.host))
@@ -462,6 +486,37 @@ export default function SiteDirectoryPage() {
       setBulkBusy(false)
     }
   }, [selectionCount, bulkBusy, selected, allMatching, listQuery, total, load, clearSelection, toast, undoAction])
+
+  // Puts a tag on the selection, or takes it off. Like a move, the server is told how many sites the person was shown when it is the whole list.
+  const tagSelection = useCallback(async (tag: SiteTag, mode: TagPickMode) => {
+    if (selectionCount === 0 || bulkBusy) return
+    setBulkBusy(true)
+    const hosts = Array.from(selected)
+    const change = mode === "add" ? { add: [tag] } : { remove: [tag] }
+    try {
+      const body = allMatching ? { ...change, query: listQuery, expect: total } : { ...change, hosts }
+      const json = await getJson<{ changed?: number }>("/api/lookup/tags", sendJson("POST", body))
+      if (!json.success) throw new Error(json.error || "The tags were not changed")
+      toast({
+        title: mode === "add" ? "Tag added" : "Tag taken off",
+        description: mode === "add" ? `“${tagLabel(tag)}” is on ${sitesWord(json.changed ?? 0)} now.` : `“${tagLabel(tag)}” is off ${sitesWord(json.changed ?? 0)} now.`,
+      })
+      if (allMatching) {
+        await load()
+      } else {
+        const changed = new Set(hosts)
+        setRows(prev => prev.map(s => (changed.has(s.host)
+          ? { ...s, tags: mode === "add" ? (s.tags.includes(tag) ? s.tags : [...s.tags, tag]) : s.tags.filter(t => t !== tag) }
+          : s)))
+        clearSelection()
+        void refreshChipsRef.current()
+      }
+    } catch (err) {
+      toast({ title: "The tags were not changed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" })
+    } finally {
+      setBulkBusy(false)
+    }
+  }, [selectionCount, bulkBusy, selected, allMatching, listQuery, total, load, clearSelection, toast])
 
   // Removing always asks first: the dialog names the site, or the number of sites.
   const requestRemove = useCallback((host: string) => setPendingRemove({ hosts: [host], matching: false }), [])
@@ -555,22 +610,24 @@ export default function SiteDirectoryPage() {
   }, [patchUi, replaceSite, startBreakdown, startPaths, toast])
 
   const onSort = (key: SiteSortKey) => setSort(current => nextSiteSort(current, key))
-  const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all"
+  const filtered = applied !== "" || markFilter !== "all" || categoryFilter !== "all" || tagFilter.length > 0
   const clearFilters = () => {
     setSearch("")
     setApplied("")
     setMarkFilter("all")
     setCategoryFilter("all")
+    setTagFilter([])
   }
   // What the list is narrowed by, named in the bar above it; each comes off with a click.
   const categoryTag = categoryFilterLabel(categoryFilter)
   const filterTags: FilterTagInfo[] = [
     ...(categoryTag !== null ? [{ label: categoryTag, onRemove: () => setCategoryFilter("all") }] : []),
+    ...tagFilter.map(tag => ({ label: `Tag: ${tagLabel(tag)}`, onRemove: () => setTagFilter(prev => prev.filter(t => t !== tag)) })),
     ...(markFilter !== "all" ? [{ label: `Mark: ${MARK_FILTER_LABELS[markFilter]}`, onRemove: () => setMarkFilter("all") }] : []),
     ...(applied !== "" ? [{ label: `“${applied}”`, onRemove: () => { setSearch(""); setApplied("") } }] : []),
   ]
   const categoryCounts = categoryChips ?? emptyCategoryCounts()
-  const countsReady = categoryChips !== null && rowsChips !== null && chips !== null
+  const countsReady = categoryChips !== null && rowsChips !== null && chips !== null && tagChips !== null
   const pendingCount = pendingRemove === null ? 0 : pendingRemove.matching ? (total ?? 0) : pendingRemove.hosts.length
 
   return (
@@ -600,6 +657,9 @@ export default function SiteDirectoryPage() {
         mark={markFilter}
         markCounts={chips ?? ZERO_CHIPS}
         onMark={setMarkFilter}
+        tags={tagFilter}
+        tagCounts={tagChips}
+        onTags={setTagFilter}
         sort={sort}
         onSort={setSort}
         disabled={!countsReady}
@@ -623,6 +683,7 @@ export default function SiteDirectoryPage() {
             onSelectAllMatching={() => setAllMatching(true)}
             onClear={clearSelection}
             onMove={category => void moveSelection(category)}
+            onTag={(tag, mode) => void tagSelection(tag, mode)}
             onRemove={requestRemoveSelection}
           />
 
@@ -690,6 +751,7 @@ export default function SiteDirectoryPage() {
                     onSelect={onSelect}
                     onMarkChange={onMarkChange}
                     onCategoryChange={onCategoryChange}
+                    onTagsChange={onTagsChange}
                     onRemove={requestRemove}
                     onOpen={onOpen}
                     onBreakdown={startBreakdown}

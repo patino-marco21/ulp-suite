@@ -7,9 +7,11 @@ import { fmt } from "@/components/site-count-row"
 import { Quiet, Section, WorkingNote } from "@/components/site-detail-parts"
 import { SiteLink } from "@/components/site-link"
 import { MarkNoteAction, type MarkSaver } from "@/components/site-mark-cell"
+import { AddTagButton, TagChip, TagPicker } from "@/components/tag-menu"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
 import { breakdownNote, formatShare, pathsNote, type Breakdown, type DirectorySite, type SitePaths } from "@/lib/site-directory-input"
 import type { SiteMark } from "@/lib/site-marks-input"
+import { SITE_TAG_IDS, type SiteTag } from "@/lib/site-tags-input"
 
 const ago = formatRelativeTimeInline
 
@@ -124,6 +126,8 @@ interface SiteDirectoryDetailProps {
   ui: RowUi
   /** Saves a change of the site's mark: the opened row can then add a note or edit the one there is. */
   onMarkChange?: MarkSaver
+  /** Adds and takes off tags of this site; without it the tags are shown and cannot be changed. */
+  onTagsChange?: (add: SiteTag[], remove: SiteTag[]) => void
   onBreakdown: () => void
   onPaths: () => void
   onRecount: () => void
@@ -134,7 +138,7 @@ interface SiteDirectoryDetailProps {
  * What an opened Site Directory row shows, top to bottom: the note of its mark, how many rows it has and where (with when that was counted and Recount),
  * the subdomains and the paths with the most rows side by side, the split of its logins by type across the width, and last its history and Remove.
  */
-export function SiteDirectoryDetail({ site, mark, ui, onMarkChange, onBreakdown, onPaths, onRecount, onRemove }: SiteDirectoryDetailProps) {
+export function SiteDirectoryDetail({ site, mark, ui, onMarkChange, onTagsChange, onBreakdown, onPaths, onRecount, onRemove }: SiteDirectoryDetailProps) {
   const note = breakdownNote(site)
   const { breakdown, paths } = site
   const staleNote = pathsNote(site)
@@ -156,6 +160,21 @@ export function SiteDirectoryDetail({ site, mark, ui, onMarkChange, onBreakdown,
       {!mark?.note && onMarkChange && (
         <div className="-ml-2"><MarkNoteAction host={site.host} mark={mark} onChange={onMarkChange} /></div>
       )}
+
+      <div className="flex flex-wrap items-center gap-1.5" aria-label={`Tags of ${site.host}`}>
+        <span className="mr-1 text-xs text-muted-foreground">Tags</span>
+        {site.tags.map(tag => <TagChip key={tag} tag={tag} onRemove={onTagsChange ? () => onTagsChange([], [tag]) : undefined} />)}
+        {site.tags.length === 0 && !onTagsChange && <span className="text-xs text-muted-foreground">None</span>}
+        {onTagsChange && (
+          <TagPicker
+            title={`Add a tag to ${site.host}`}
+            offer={SITE_TAG_IDS.filter(tag => !site.tags.includes(tag))}
+            onPick={tag => onTagsChange([tag], [])}
+          >
+            <AddTagButton label={site.tags.length === 0 ? "Add a tag" : "Add"} />
+          </TagPicker>
+        )}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <p className="text-sm">

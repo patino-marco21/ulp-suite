@@ -20,7 +20,7 @@ const page = read('app/directory/page.tsx')
 const counts = (over: Partial<CategoryCounts> = {}): CategoryCounts => ({ ...emptyCategoryCounts(), ...over })
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-12-01 10:00:00', last_counted_at: '2026-12-01 10:00:00', times_counted: 1, count: 1234, host_count: 1000,
-  subdomain_count: 234, subdomains: 3, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, paths: null, mark: null, category: 'wallets', ...over,
+  subdomain_count: 234, subdomains: 3, top_subdomains: [], counted_at: '2026-12-01 10:00:00', count_error: null, breakdown: null, paths: null, mark: null, tags: [], category: 'wallets', ...over,
 })
 
 describe('CategoryMenu — the menu that moves a site', () => {
@@ -160,13 +160,13 @@ describe('DirectorySelectionBar', () => {
   const bar = (props: Partial<Parameters<typeof DirectorySelectionBar>[0]> = {}) =>
     renderToStaticMarkup(createElement(DirectorySelectionBar, {
       count: 3, matching: false, total: 180, loaded: 3, canSelectAllMatching: false, busy: false, tags: [], onClearTags: vi.fn(),
-      onSelectAllMatching: vi.fn(), onClear: vi.fn(), onMove: vi.fn(), onRemove: vi.fn(), ...props,
+      onSelectAllMatching: vi.fn(), onClear: vi.fn(), onMove: vi.fn(), onTag: vi.fn(), onRemove: vi.fn(), ...props,
     }))
 
   test('is there with nothing selected, saying how many sites the list holds and what the tick boxes are for', () => {
     const out = bar({ count: 0 })
     expect(out).toContain('180 sites')
-    expect(out).toContain('Tick sites to move them to another category or remove them')
+    expect(out).toContain('Tick sites to move them to another category, tag them or remove them')
     expect(out).not.toContain('Move to category')
   })
 
@@ -211,7 +211,7 @@ describe('DirectorySelectionBar', () => {
   })
 
   test('is off while a change is running', () => {
-    expect((bar({ busy: true }).match(/disabled=""/g) ?? []).length).toBe(3)
+    expect((bar({ busy: true }).match(/disabled=""/g) ?? []).length).toBe(4) // Move, Tag, Remove and Clear selection
   })
 })
 
@@ -219,7 +219,7 @@ describe('DirectoryToolbar', () => {
   const toolbar = (props: Partial<Parameters<typeof DirectoryToolbar>[0]> = {}) =>
     renderToStaticMarkup(createElement(DirectoryToolbar, {
       search: '', onSearch: vi.fn(), rows: 'with', rowsCounts: { with: 2100, none: 3660, all: 5760 }, onRows: vi.fn(), mark: 'all',
-      markCounts: { all: 2100, done: 4, skip: 4, todo: 4, none: 2088 }, onMark: vi.fn(), sort: null, onSort: vi.fn(), disabled: false, ...props,
+      markCounts: { all: 2100, done: 4, skip: 4, todo: 4, none: 2088 }, onMark: vi.fn(), tags: [], tagCounts: null, onTags: vi.fn(), sort: null, onSort: vi.fn(), disabled: false, ...props,
     }))
 
   test('has the search, the rows choice with its numbers (the one chosen is pressed) and the mark filter', () => {
@@ -250,8 +250,8 @@ describe('DirectoryToolbar', () => {
 describe('the Site Directory page — how it uses them', () => {
   test('starts with the sites that have rows, and asks the server for the rows and the category filter on every load and every reread of the chips', () => {
     expect(page).toContain('useState<RowsFilter>("with")')
-    expect(page).toContain('directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter })')
-    expect(page).toContain('rows: rowsFilter, category: categoryFilter, limit: 1')
+    expect(page).toContain('directoryParams({ sort, q: applied, mark: markFilter, rows: rowsFilter, category: categoryFilter, tags: tagFilter })')
+    expect(page).toContain('rows: rowsFilter, category: categoryFilter, tags: tagFilter, limit: 1')
   })
 
   test('reads the category counts and the rows counts from the first page', () => {
