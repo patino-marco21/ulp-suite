@@ -24,6 +24,10 @@ One of a fixed list of 24 in five groups (`lib/site-tags-input.ts`). A site has 
 
 Every source the history file cites was fetched (188 public pages, 173 of them reachable, 75 MB), then the hubs among them were followed one level (280 more pages, the official-site links of 1,164 wiki pages through the wiki APIs), and the index's three public datasets were read (1,077 exchange records). Across everything 8,299 distinct hosts were found; 1,606 are in the directory (999 with rows) and 1,449 of those carry evidence for a tag. The 157 others are mentions in news pages with no date or status, and are not tagged. 6,151 found hosts are not in the directory; they would have to be counted first. 1,513 sites get at least one tag (939 with rows): 1,234 one, 232 two, 47 three or more. A news page naming a site is not evidence of its era, so only sources that carry a date, a status or a list the owner compiled for the purpose were used.
 
+## The sites the sources named were added
+
+6,561 hosts found in the sources were not in the directory. 6,323 were real sites (CDN, ad-network and tracker names, CSS and JavaScript tokens that the text extraction mistook for hosts, and hash-like names were dropped); 751 of those were subdomains of sites that are not crypto (`travel.<big site>`), which are page-text noise, and were left out; 5,572 were added with no numbers, so the refresh counted them on its next tick (every one counted, no errors). They hold 214 million rows in 2,887 sites. Each got a category: the one the crypto directory itself gave it where it listed the site (181), the exchange registry's type (cex is "Exchanges & brokers", dex "Chains, coins & DeFi"), the existing rules and lists, and for what no rule placed, "Crypto, unsorted" when the name or the source says crypto and "Other (not crypto)" when neither does. The sites with 1,000 or more rows, and then those with 100 to 999, were read by hand and corrected (695 categories moved; news, reference and developer sites out of "Other", Stack Exchange sites by subject, crypto sites with plain names out of the rules' mistakes) and 33 junk hosts (`co.uk`, escaped-slash fragments) were removed. 966 of the new sites carry tags. The directory is now 11,624 sites, 5,175 with rows, none without a category.
+
 ## Storage
 
 SQLite table `site_tags (host, tag, source 'manual'|'seed', updated_by, updated_at)`, primary key `(host, tag)`, an index on `(tag, host)`, additive, in `lib/sqlite.ts`. Apart from `site_directory`, so removing a site (it comes back with its history reset) does not throw away its tags.
@@ -46,6 +50,6 @@ SQLite table `site_tags (host, tag, source 'manual'|'seed', updated_by, updated_
 
 ## Not done, on purpose
 
+- The 751 non-crypto subdomains, and the sites with fewer than 100 rows that were categorised by rules and defaults only, were not read by hand.
 - No automatic re-seed: a tag a person took off would come back. The seed (`scripts/seed-site-tags.ts`) is a one-off with a preview.
 - No tags on Site Counts, and no Undo after a tag change (it is one click to reverse).
-- Sites found in the sources but not in the directory are not added: counting them is a separate decision.
