@@ -10,7 +10,7 @@ A site has one category, and the owner's two lists say several things about a si
 
 ## What a tag is
 
-One of a fixed list of 24 in five groups (`lib/site-tags-input.ts`). A site has any number of them. The list is in code and the column is text, so a new tag is one entry and needs no migration; a stored value no longer in the list is not shown. The group headings say where the claims come from, because a tag must not read as fact the list cannot back (a year is the year a list first names a site, not a verified launch).
+One of a fixed list of 29 in five groups (`lib/site-tags-input.ts`). A site has any number of them. The list is in code and the column is text, so a new tag is one entry and needs no migration; a stored value no longer in the list is not shown. The group headings say where the claims come from, because a tag must not read as fact the list cannot back (a year is the year a list first names a site, not a verified launch).
 
 | Group | Tags | Evidence |
 |---|---|---|
@@ -18,7 +18,7 @@ One of a fixed list of 24 in five groups (`lib/site-tags-input.ts`). A site has 
 | Early-crypto lists (7) | listed before 2008, 2008-09, 2010-11, 2012-13, 2014-16, 2017, year unknown | the earliest of: the Historical Exchange Index launch year, a year-headed list, a dated directory version, the 2011 mining directories |
 | Status (3) | operating, closed, renamed or acquired | the Historical Exchange Index (active and limited = operating, dead and inactive = closed, acquired, rebranded and merged = renamed or acquired); the Bitcoin Wiki lists of defunct sites add "closed" (the index wins a conflict) |
 | Failure (1) | hacked or collapsed | the Historical Exchange Index (hack or insolvency) only |
-| Wealthy-holder use (5) | OTC and large trades, custody and cold storage, early securities, investor and general sites, whale trackers | the owner's lists of sites wealthy holders used |
+| Wealthy-holder use (10) | OTC and large trades, custody and cold storage, early securities, investor and general sites, whale trackers, funds and investors, lending against holdings, private banks and wealth, luxury and precious metals, listed as used (other) | the owner's lists of sites wealthy holders used; the Historical Exchange Index (OTC, institutional); web lists of OTC desks, prime brokers, custodians, funds, lenders, trackers, private banks, luxury and metals dealers; the 2010-13 exchange-volume dataset (the busiest early venues); the directory's own precious-metals page |
 
 ## How the seed was made
 
@@ -27,6 +27,10 @@ Every source the history file cites was fetched (188 public pages, 173 of them r
 ## The sites the sources named were added
 
 6,561 hosts found in the sources were not in the directory. 6,323 were real sites (CDN, ad-network and tracker names, CSS and JavaScript tokens that the text extraction mistook for hosts, and hash-like names were dropped); 751 of those were subdomains of sites that are not crypto (`travel.<big site>`), which are page-text noise, and were left out; 5,572 were added with no numbers, so the refresh counted them on its next tick (every one counted, no errors). They hold 214 million rows in 2,887 sites. Each got a category: the one the crypto directory itself gave it where it listed the site (181), the exchange registry's type (cex is "Exchanges & brokers", dex "Chains, coins & DeFi"), the existing rules and lists, and for what no rule placed, "Crypto, unsorted" when the name or the source says crypto and "Other (not crypto)" when neither does. The sites with 1,000 or more rows, and then those with 100 to 999, were read by hand and corrected (695 categories moved; news, reference and developer sites out of "Other", Stack Exchange sites by subject, crypto sites with plain names out of the rules' mistakes) and 33 junk hosts (`co.uk`, escaped-slash fragments) were removed. 966 of the new sites carry tags. The directory is now 11,624 sites, 5,175 with rows, none without a category.
+
+## Finding more wealthy-holder sites (2026-12-14)
+
+The owner's wealthy-holder questions were turns 4 to 11 of the history file, but only their labelled sub-sections had been tagged (172 sites). The whole of those lists (1,094 hosts, 862 of them with no more specific type) became "listed as used (other)"; the Historical Exchange Index's own text gave 41 OTC and 37 institutional exchanges; 52 list and comparison pages found by web search (OTC desks, custodians, prime brokers, fund and VC lists, whale trackers, private banks, lenders, luxury and metals) gave firms in each kind, checked to resolve before being added; the early exchange-volume dataset gave the 18 busiest venues of 2010-13. Five tags were added for what these found (funds and investors, lending against holdings, private banks and wealth, luxury and precious metals, listed as used). 1,277 sites now carry a wealthy-holder tag (151 of them were added to the directory first). A tag in this group says a list or a source names the site, not that a particular wealthy holder used it.
 
 ## Storage
 
