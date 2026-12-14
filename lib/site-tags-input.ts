@@ -58,7 +58,6 @@ export const SITE_TAGS = [
   { id: 'whale_spend', label: 'Payments & spending', group: 'wealth' },
   { id: 'whale_community', label: 'Forums, news & learning', group: 'wealth' },
   { id: 'whale_games', label: 'Games & collectibles', group: 'wealth' },
-  { id: 'whale_listed', label: 'Listed as used (other)', group: 'wealth' },
 ] as const
 
 export type SiteTag = (typeof SITE_TAGS)[number]['id']
