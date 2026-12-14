@@ -19,7 +19,7 @@ export const SITE_TAG_GROUPS: ReadonlyArray<{ id: SiteTagGroup; label: string; h
   { id: 'era', label: 'Early-crypto lists', hint: 'the year a historical list or directory first names the site' },
   { id: 'status', label: 'Status', hint: 'from the Historical Exchange Index and the Bitcoin Wiki lists of defunct sites' },
   { id: 'failure', label: 'Failure', hint: 'from the Historical Exchange Index' },
-  { id: 'wealth', label: 'Wealthy-holder use', hint: 'sites a list or a source says wealthy holders, funds or institutions used: OTC and prime brokers, custody, lenders, private banks, luxury and metals' },
+  { id: 'wealth', label: 'Wealthy-holder use', hint: 'sites a list or a source says wealthy holders, funds or institutions used, by how they were used: trading, storing, mining, investing, lending, spending, following the market, reading' },
 ]
 
 /** The tags, in the order the menu lists them (and the order a row shows them). A label is short enough to stand alone on a row. */
@@ -44,14 +44,20 @@ export const SITE_TAGS = [
   { id: 'status_changed', label: 'Renamed or acquired', group: 'status' },
   { id: 'failed_hack_or_collapse', label: 'Hacked or collapsed', group: 'failure' },
   { id: 'whale_otc', label: 'OTC & large trades', group: 'wealth' },
-  { id: 'whale_custody', label: 'Custody & cold storage', group: 'wealth' },
+  { id: 'whale_custody', label: 'Wallets & custody', group: 'wealth' },
   { id: 'whale_securities', label: 'Early securities', group: 'wealth' },
   { id: 'whale_general', label: 'Investor & general sites', group: 'wealth' },
-  { id: 'whale_trackers', label: 'Whale trackers', group: 'wealth' },
+  { id: 'whale_trackers', label: 'Trackers & market data', group: 'wealth' },
   { id: 'whale_funds', label: 'Funds & investors', group: 'wealth' },
   { id: 'whale_lending', label: 'Lending against holdings', group: 'wealth' },
   { id: 'whale_private', label: 'Private banks & wealth', group: 'wealth' },
   { id: 'whale_luxury', label: 'Luxury & precious metals', group: 'wealth' },
+  { id: 'whale_exchanges', label: 'Trading venues', group: 'wealth' },
+  { id: 'whale_mining', label: 'Mining & accumulation', group: 'wealth' },
+  { id: 'whale_coins', label: 'Coins & token projects', group: 'wealth' },
+  { id: 'whale_spend', label: 'Payments & spending', group: 'wealth' },
+  { id: 'whale_community', label: 'Forums, news & learning', group: 'wealth' },
+  { id: 'whale_games', label: 'Games & collectibles', group: 'wealth' },
   { id: 'whale_listed', label: 'Listed as used (other)', group: 'wealth' },
 ] as const
 
