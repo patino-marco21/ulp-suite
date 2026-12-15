@@ -55,7 +55,7 @@ describe('the Tags menu', () => {
     for (const heading of ['What it is', 'Early-crypto lists', 'Status', 'Failure', 'Wealthy-holder use']) expect(out).toContain(`aria-label="${heading}"`)
     expect(out).toContain('109')
     expect(out).toContain('77')
-    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 5) // each tag, and each of the five group headings
+    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 6) // each tag, and each of the six group headings (five real, plus the derived "Holds value" toggle)
   })
 
   test('every group heading is a button that chooses the whole group, with its number and a checkbox', () => {
@@ -63,10 +63,19 @@ describe('the Tags menu', () => {
     for (const heading of ['What it is', 'Early-crypto lists', 'Status', 'Failure', 'Wealthy-holder use']) {
       expect(out, heading).toContain(`aria-label="${heading}: every site with any of its tags"`)
     }
-    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 5) // every tag and the five group headings
+    expect((out.match(/role="menuitemcheckbox"/g) ?? []).length).toBe(SITE_TAGS.length + 6) // every tag and the six group headings
     expect(out).toContain('1,406')   // the Wealthy-holder use heading's own number
     expect(out).toContain('179')
     expect(out).toContain('Click to show every site that has any tag of this group.')
+  })
+
+  test('the derived "Holds value" toggle is a heading with no tags listed under it', () => {
+    const out = body()
+    const headingAt = out.indexOf('aria-label="Holds value: every site with any of its tags"')
+    expect(headingAt).toBeGreaterThan(-1)
+    // its ten member tags are listed once, under "Wealthy-holder use" (which renders first in the same column), not a second time under this heading
+    expect(out.indexOf('>Trading venues<')).toBeLessThan(headingAt)
+    expect((out.slice(headingAt).match(/role="menuitemcheckbox"/g) ?? []).length).toBe(0)
   })
 
   test('a group heading has the same row layout as a tag (a flex row: checkbox, name, number), found only by looking at the page', () => {

@@ -24,6 +24,7 @@ const analyst: JWTPayload = { userId: '2', username: 'Ana', email: 'ana@example.
 const rowOf = (host: string) => dbGet('SELECT * FROM site_directory WHERE host = ?', [host]) as Record<string, any> | undefined
 const post = (body: unknown) => POST(new NextRequest('http://localhost/api/lookup/directory/paths', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }))
 const isPaths = (sql: string) => sql.includes('ulp.credentials') && sql.includes('multiIf')
+const isValuePages = (sql: string) => sql.includes('ulp.credentials') && sql.includes('countIf')
 
 // What ClickHouse's JSON gives: 64-bit integers as strings, the two markers first, then the paths, most rows first, `total` on every row.
 const grouped = [
@@ -38,6 +39,7 @@ beforeEach(() => {
   calls.length = 0
   answer = sql => {
     if (sql.includes('system.projection_parts')) return [{ parts: 15, with_projection: 15 }]
+    if (isValuePages(sql)) return [{ n: '42' }]
     return grouped
   }
   vi.mocked(validateRequest).mockResolvedValue(analyst)
@@ -161,6 +163,32 @@ describe('POST /api/lookup/directory/paths', () => {
     expect(getSite('corp.example')!.paths!.items).toHaveLength(3)
     expect(calls.filter(c => isPaths(c.sql))).toHaveLength(1)
     expect(calls.find(c => isPaths(c.sql))!.params).toEqual({ host: 'corp.example' })
+  })
+
+  test('also reads and stores the value pages count, right after the paths, with the same host', async () => {
+    const res = await post({ host: 'corp.example' })
+    const body = await res.json()
+    expect(body.site.value_pages).toMatchObject({ count: 42 })
+    expect(body.site.value_pages.at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(rowOf('corp.example')).toMatchObject({ value_pages: 42 })
+    expect(getSite('corp.example')!.value_pages).toMatchObject({ count: 42 })
+    expect(calls.filter(c => isValuePages(c.sql))).toHaveLength(1)
+    expect(calls.find(c => isValuePages(c.sql))!.params).toEqual({ host: 'corp.example' })
+  })
+
+  test('a value pages read that fails (too broad, or the index rebuilding) does not fail the paths read: it is logged and left as it was', async () => {
+    answer = sql => {
+      if (sql.includes('system.projection_parts')) return [{ parts: 15, with_projection: 15 }]
+      if (isValuePages(sql)) return new Error('Timeout exceeded')
+      return grouped
+    }
+    const res = await post({ host: 'corp.example' })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.success).toBe(true)
+    expect(body.site.paths).not.toBeNull()
+    expect(body.site.value_pages).toBeNull()
+    expect(console.error).toHaveBeenCalledWith('site directory value pages error:', expect.anything())
   })
 
   test('a second read replaces the first, and a failed read keeps what was stored', async () => {

@@ -16,7 +16,7 @@ import {
 } from '@/lib/site-categories-input'
 import { directoryQueryFromParams, type BreakdownCounts, type DirectoryListing, type DirectoryQuery, type DirectorySite, type SitePaths } from '@/lib/site-directory-input'
 import { refreshState } from '@/lib/site-directory-state'
-import { SITE_TAG_GROUPS, emptyTagCounts, emptyTagGroupCounts, groupOfFilter, isGroupFilter, isSiteTag, tagGroup, tagsOfGroup, type TagCounts, type TagGroupCounts } from '@/lib/site-tags-input'
+import { SITE_TAG_GROUPS, emptyTagCounts, emptyTagGroupCounts, groupOfFilter, isGroupFilter, isSiteTag, tagsOfGroup, type TagCounts, type TagGroupCounts } from '@/lib/site-tags-input'
 import { tagsForHosts } from '@/lib/site-tags'
 
 const SEED_FLAG = 'site_directory_seeded'
@@ -147,6 +147,11 @@ export function storePaths(host: string, paths: Omit<SitePaths, 'at'>): boolean 
   ).changes > 0
 }
 
+/** Stores the count of a site's rows that sit on a value page (lib/site-directory-value-pages.ts), replacing the one it had. */
+export function storeValuePages(host: string, count: number): boolean {
+  return dbRun(`UPDATE site_directory SET value_pages = ?, value_pages_at = datetime('now') WHERE host = ?`, [count, host]).changes > 0
+}
+
 export function storeBreakdown(host: string, counts: BreakdownCounts, fingerprint: string | null): boolean {
   return dbRun(
     `UPDATE site_directory SET bd_email = ?, bd_phone = ?, bd_username = ?, bd_other = ?, bd_at = datetime('now'), bd_fp = ? WHERE host = ?`,
@@ -183,6 +188,8 @@ export interface Row {
   paths_none: number | null
   paths_junk: number | null
   paths_at: string | null
+  value_pages: number | null
+  value_pages_at: string | null
   mark_status: string | null
   mark_note: string | null
   mark_by: string | null
@@ -192,7 +199,7 @@ export interface Row {
 
 export const COLUMNS = `d.host, d.first_added_at, d.last_counted_at, d.times_counted, d.row_count, d.host_count, d.subdomain_count, d.subdomains, d.top_subdomains,
   d.counted_at, d.count_error, d.bd_email, d.bd_phone, d.bd_username, d.bd_other, d.bd_at,
-  d.paths, d.paths_with, d.paths_none, d.paths_junk, d.paths_at,
+  d.paths, d.paths_with, d.paths_none, d.paths_junk, d.paths_at, d.value_pages, d.value_pages_at,
   m.status AS mark_status, m.note AS mark_note, m.updated_by AS mark_by, m.updated_at AS mark_at, c.category AS category`
 export const FROM = `FROM site_directory d LEFT JOIN site_marks m ON m.host = d.host LEFT JOIN site_categories c ON c.host = d.host`
 
@@ -237,6 +244,7 @@ export function toSite(r: Row): DirectorySite {
     paths: r.paths_at === null
       ? null
       : { items: parsePathItems(r.paths), with_path: r.paths_with ?? 0, no_path: r.paths_none ?? 0, left_out: r.paths_junk ?? 0, at: r.paths_at },
+    value_pages: r.value_pages_at === null ? null : { count: r.value_pages ?? 0, at: r.value_pages_at },
     mark: r.mark_status !== null || r.mark_note !== null
       ? { status: r.mark_status as SiteMarkStatus | null, note: r.mark_note, updated_by: r.mark_by, updated_at: r.mark_at }
       : null,
@@ -399,11 +407,16 @@ export function listSites(query: DirectoryQuery): DirectoryListing {
       where.params,
     ) as Array<{ s: string; n: number }>
     for (const { s, n } of byTag) if (isSiteTag(s)) tagCounts[s] = n
-    // a group heading's number is how many sites of the list have at least one tag of it: a site with two tags of a group counts once
+    // a group heading's number is how many sites of the list have at least one tag of it: a site with two tags of a group counts once. A tag can be a
+    // member of more than one group (a derived group like "Holds value" shares tags with "Wealthy-holder use"), so membership is asked of every group,
+    // not read off the tag's own single stored `group`.
     tagGroupCounts = emptyTagGroupCounts()
     const hostsOfGroup = new Map(SITE_TAG_GROUPS.map(g => [g.id, new Set<string>()]))
     const pairs = dbQuery(`SELECT t.host AS h, t.tag AS s FROM site_tags t WHERE t.host IN (SELECT d.host ${FROM} ${where.sql})`, where.params) as Array<{ h: string; s: string }>
-    for (const { h, s } of pairs) if (isSiteTag(s)) hostsOfGroup.get(tagGroup(s))!.add(h)
+    for (const { h, s } of pairs) {
+      if (!isSiteTag(s)) continue
+      for (const group of SITE_TAG_GROUPS) if (tagsOfGroup(group.id).includes(s)) hostsOfGroup.get(group.id)!.add(h)
+    }
     for (const [group, hosts] of hostsOfGroup) tagGroupCounts[group] = hosts.size
 
     total = (dbGet(`SELECT count(*) AS n ${FROM} ${where.sql}`, where.params) as { n: number }).n

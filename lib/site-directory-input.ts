@@ -30,6 +30,20 @@ export interface SitePaths {
   at: string
 }
 
+/**
+ * How many of a site's rows sit on what looks like a logged-in value page (balance, portfolio, holdings, wallet, funds...), worked out alongside the
+ * paths. No balance column exists anywhere in the data, so this is a rough signal for the "Holds value" tag group, never a count of real balances; a
+ * site with none is not shown as zero, it is left off (see valuePagesHint and the chip in PathsSection).
+ */
+export interface SiteValuePages {
+  count: number
+  /** SQLite UTC text, "YYYY-MM-DD HH:MM:SS". */
+  at: string
+}
+
+/** The chip's title, so the number is never read as a confirmed balance. */
+export const VALUE_PAGES_HINT = 'Rows whose address looks like a logged-in balance, portfolio, holdings or wallet page (login, sign-up and checkout paths excluded). A rough signal from the address alone, not a confirmed balance.'
+
 export interface BreakdownCounts {
   email: number
   phone: number
@@ -58,6 +72,7 @@ export interface DirectorySite {
   count_error: string | null
   breakdown: Breakdown | null
   paths: SitePaths | null
+  value_pages: SiteValuePages | null
   mark: SiteMark | null
   /** The category the site was sorted into; null when it has none ("not sorted yet"). */
   category: SiteCategory | null

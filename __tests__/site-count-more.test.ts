@@ -20,6 +20,7 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
     items: [{ path: 'corp.example/login', count: 700 }, { path: 'app.corp.example/signin', count: 250 }],
     with_path: 976, no_path: 20, left_out: 4, at: '2026-12-06 10:00:00',
   },
+  value_pages: { count: 42, at: '2026-12-06 10:00:00' },
   ...over,
 })
 
@@ -55,6 +56,13 @@ describe('what an opened Site Counts row adds: the paths, the split and the cate
     expect(out).toContain('href="https://app.corp.example/signin"')
     expect(out).toContain('976 with a path · 20 host only · 4 left out (not an address)')
     expect(out).toContain('Refresh')
+  })
+
+  test('the value pages count shows as a chip next to the paths, worked out the same way', () => {
+    const out = more()
+    expect(out).toContain('42 on value pages')
+    expect(more({ site: site({ value_pages: { count: 0, at: '2026-12-06 10:00:00' } }) })).not.toContain('on value pages')
+    expect(more({ site: site({ value_pages: null }) })).not.toContain('on value pages')
   })
 
   test('the split of the logins by type is shown, with when it was worked out', () => {

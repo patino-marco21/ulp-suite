@@ -80,8 +80,36 @@ describe('group filters in a request', () => {
     expect(tagFilterLabel('status_closed')).toBe('Tag: Closed')
   })
 
+  test('a derived group (one toggle, not a choice among several) is named alone, with no "any"', () => {
+    expect(tagFilterLabel('group:value')).toBe('Holds value')
+  })
+
   test('every group has a count slot, all zero to start', () => {
-    expect(Object.keys(emptyTagGroupCounts()).sort()).toEqual(['era', 'failure', 'kind', 'status', 'wealth'])
+    expect(Object.keys(emptyTagGroupCounts()).sort()).toEqual(['era', 'failure', 'kind', 'status', 'value', 'wealth'])
+  })
+})
+
+describe('the derived "Holds value" group', () => {
+  test('is the ten wealthy-holder tags whose own account can hold a balance, not stored as a tag of their own', () => {
+    expect(tagsOfGroup('value')).toEqual([
+      'whale_exchanges', 'whale_otc', 'whale_custody', 'whale_lending', 'whale_private', 'whale_securities', 'whale_luxury', 'whale_spend', 'whale_mining', 'whale_funds',
+    ])
+    expect(isSiteTag('value')).toBe(false)
+    for (const tag of tagsOfGroup('value')) expect(tagGroup(tag)).toBe('wealth')
+  })
+
+  test('is listed in SITE_TAG_GROUPS as derived-only, after "wealth"', () => {
+    const ids = SITE_TAG_GROUPS.map(g => g.id)
+    expect(ids.indexOf('value')).toBe(ids.indexOf('wealth') + 1)
+    expect(SITE_TAG_GROUPS.find(g => g.id === 'value')!.derivedOnly).toBe(true)
+    expect(SITE_TAG_GROUPS.filter(g => g.derivedOnly).map(g => g.id)).toEqual(['value'])
+  })
+
+  test('group:value is read and written like any other group filter', () => {
+    expect(groupFilter('value')).toBe('group:value')
+    expect(isGroupFilter('group:value')).toBe(true)
+    expect(groupOfFilter('group:value')).toBe('value')
+    expect(tagsFromParam('group:value')).toEqual(['group:value'])
   })
 })
 

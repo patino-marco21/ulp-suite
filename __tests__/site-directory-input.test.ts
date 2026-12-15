@@ -8,7 +8,7 @@ import {
 const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
   host: 'corp.example', first_added_at: '2026-11-21 10:00:00', last_counted_at: '2026-11-21 10:00:00', times_counted: 1,
   count: 30, host_count: 10, subdomain_count: 20, subdomains: 2, top_subdomains: [{ domain: 'app.corp.example', count: 15 }],
-  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, paths: null, mark: null, category: null, tags: [], ...over,
+  counted_at: '2026-11-21 10:00:00', count_error: null, breakdown: null, paths: null, value_pages: null, mark: null, category: null, tags: [], ...over,
 })
 
 describe('the paths of a site', () => {

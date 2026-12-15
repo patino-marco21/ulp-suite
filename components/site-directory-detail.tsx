@@ -9,7 +9,7 @@ import { SiteLink } from "@/components/site-link"
 import { MarkNoteAction, type MarkSaver } from "@/components/site-mark-cell"
 import { AddTagButton, TagChip, TagPicker } from "@/components/tag-menu"
 import { formatRelativeTimeInline } from "@/lib/format-relative-time"
-import { breakdownNote, formatShare, pathsNote, type Breakdown, type DirectorySite, type SitePaths } from "@/lib/site-directory-input"
+import { VALUE_PAGES_HINT, breakdownNote, formatShare, pathsNote, type Breakdown, type DirectorySite, type SitePaths, type SiteValuePages } from "@/lib/site-directory-input"
 import type { SiteMark } from "@/lib/site-marks-input"
 import { SITE_TAG_IDS, type SiteTag } from "@/lib/site-tags-input"
 
@@ -29,6 +29,8 @@ export const IDLE_UI: RowUi = { breakdown: "idle", error: null, paths: "idle", p
 
 interface PathsSectionProps {
   paths: SitePaths | null
+  /** How many of the site's rows sit on a value page, worked out alongside the paths; shown as a chip once there is at least one. */
+  valuePages: SiteValuePages | null
   /** The sentence for paths read over another number of rows than the site has now (`pathsNote`); null when there is none. */
   note: string | null
   /** The site has no rows, so there is nothing to read. */
@@ -39,9 +41,10 @@ interface PathsSectionProps {
 
 /**
  * The paths with the most rows of a site, each with its rows, its share and the arrow that opens it; under them what they were read over, and Refresh and
- * Try again. The Site Directory's opened row and the Site Counts row show the same block.
+ * Try again. The Site Directory's opened row and the Site Counts row show the same block. The value pages chip rides along: it is worked out in the same
+ * read as the paths, so it needs no state and no button of its own, and says nothing while there is none (zero is not shown as a zero).
  */
-export function PathsSection({ paths, note, empty, ui, onPaths }: PathsSectionProps) {
+export function PathsSection({ paths, valuePages, note, empty, ui, onPaths }: PathsSectionProps) {
   return (
     <Section
       title="Paths with the most rows"
@@ -73,6 +76,14 @@ export function PathsSection({ paths, note, empty, ui, onPaths }: PathsSectionPr
           {paths.with_path.toLocaleString()} with a path · {paths.no_path.toLocaleString()} host only
           {paths.left_out > 0 ? ` · ${paths.left_out.toLocaleString()} left out (not an address)` : ""} · read {ago(paths.at)}.{note ? ` ${note}` : ""}
         </p>
+      )}
+      {!empty && valuePages && valuePages.count >= 1 && (
+        <span
+          title={VALUE_PAGES_HINT}
+          className="mt-1 inline-flex h-5 items-center gap-1.5 rounded-full border bg-muted/40 px-2 text-[11px] leading-none text-muted-foreground"
+        >
+          {valuePages.count.toLocaleString()} on value pages
+        </span>
       )}
       {ui.paths === "failed" && (
         <div className="flex flex-wrap items-center gap-2" role="alert">
@@ -223,7 +234,7 @@ export function SiteDirectoryDetail({ site, mark, ui, onMarkChange, onTagsChange
           )}
         </Section>
 
-        <PathsSection paths={paths} note={staleNote} empty={site.count === 0} ui={ui} onPaths={onPaths} />
+        <PathsSection paths={paths} valuePages={site.value_pages} note={staleNote} empty={site.count === 0} ui={ui} onPaths={onPaths} />
       </div>
 
       <SplitSection breakdown={breakdown} note={note} empty={site.count === 0} ui={ui} onBreakdown={onBreakdown} />

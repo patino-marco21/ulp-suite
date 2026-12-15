@@ -15,6 +15,7 @@ const GROUP_DOT: Record<SiteTagGroup, string> = {
   status: "bg-emerald-500",
   failure: "bg-red-600",
   wealth: "bg-teal-500",
+  value: "bg-teal-500", // never shown on a tag's own dot (no tag's single group is 'value'); kept so the type is complete
 }
 /** A status says more than its group does: closed and changed read differently from operating. */
 const TAG_DOT: Partial<Record<SiteTag, string>> = { status_closed: "bg-red-500", status_changed: "bg-amber-500" }
@@ -79,8 +80,8 @@ export function RowTags({ tags }: { tags: readonly SiteTag[] }) {
 const item = "flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
 
 
-/** The groups in two columns of about the same length, so every tag is in view at once on a laptop: what it is, the early-crypto lists and the status on the left, the failure and how wealthy holders used it on the right. */
-const COLUMNS: ReadonlyArray<readonly SiteTagGroup[]> = [["kind", "era", "status"], ["failure", "wealth"]]
+/** The groups in two columns of about the same length, so every tag is in view at once on a laptop: what it is, the early-crypto lists and the status on the left, the failure, how wealthy holders used it and the derived "Holds value" toggle on the right. */
+const COLUMNS: ReadonlyArray<readonly SiteTagGroup[]> = [["kind", "era", "status"], ["failure", "wealth", "value"]]
 
 interface TagGridProps {
   /** One entry of a group: what it looks like and what a click does. */
@@ -98,15 +99,18 @@ function TagGrid({ renderTag, offer, renderHeading }: TagGridProps) {
       {COLUMNS.map((groups, i) => (
         <div key={i} className="min-w-0">
           {groups.map(id => {
-            const tags = offered(id)
-            if (tags.length === 0) return null
             const group = SITE_TAG_GROUPS.find(g => g.id === id)!
+            // A derived group (its tags already listed under another heading) is only a toggle: nothing to pick, so the "Add a tag" / selection-bar
+            // picker (no renderHeading) leaves it out entirely rather than show an empty heading.
+            if (group.derivedOnly && !renderHeading) return null
+            const tags = offered(id)
+            if (tags.length === 0 && !group.derivedOnly) return null
             return (
               <div key={id} role="group" aria-label={group.label} className="pb-1">
                 {renderHeading ? renderHeading(group) : (
                   <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground" title={group.hint}>{group.label}</p>
                 )}
-                {tags.map(tag => renderTag(tag))}
+                {!group.derivedOnly && tags.map(tag => renderTag(tag))}
               </div>
             )
           })}
