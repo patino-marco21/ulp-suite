@@ -375,6 +375,13 @@ function initSchema(db: Database.Database): void {
     try { db.exec(`ALTER TABLE site_directory ADD COLUMN ${column}`) } catch {}
   }
 
+  // How many of a site's rows sit on what looks like a logged-in value page — /balance, /portfolio, /holdings, /wallet, /funds... with login/signup/
+  // checkout-style paths excluded (lib/site-directory-value-pages.ts). Worked out alongside the paths (same opening, same Refresh), a rough signal kept
+  // for the "Holds value" tag group, not a hard count of real balances. Idempotent like the ALTERs above.
+  for (const column of ['value_pages INTEGER', 'value_pages_at TEXT']) {
+    try { db.exec(`ALTER TABLE site_directory ADD COLUMN ${column}`) } catch {}
+  }
+
   // Categories on the Site Directory page (lib/site-categories.ts): one per site, kept under the host the counts name, apart from site_directory so that
   // removing a site from the directory does not throw away the work of sorting it. `source` says whether a person or the one-off seed put it there, so a
   // seed never overwrites a choice. The category is checked in code against a list, so a new one needs no migration. Additive, so an image that does not

@@ -16,6 +16,7 @@ const site = (over: Partial<DirectorySite> = {}): DirectorySite => ({
     items: [{ path: 'corp.example/login', count: 700 }, { path: 'app.corp.example/signin', count: 250 }, { path: 'corp.example/account', count: 26 }],
     with_path: 976, no_path: 20, left_out: 4, at: '2026-12-06 10:00:00',
   },
+  value_pages: { count: 42, at: '2026-12-06 10:00:00' },
   ...over,
 })
 const detail = (s: DirectorySite, ui: RowUi = IDLE_UI) =>
@@ -90,6 +91,15 @@ describe('the paths in an opened row', () => {
   test('say when they were read over another number of rows than the site has now', () => {
     expect(detail(site({ count: 5000 }))).toContain('Read over 1,000 rows; the site has 5,000 now.')
     expect(detail(site({ count: 1000 }))).not.toContain('Read over')
+  })
+
+  test('show the value pages count as a chip when there is at least one, say nothing when there are none or it has not been worked out', () => {
+    const out = detail(site())
+    expect(out).toContain('42 on value pages')
+    expect(out.indexOf('Paths with the most rows')).toBeLessThan(out.indexOf('42 on value pages'))
+    expect(detail(site({ value_pages: { count: 0, at: '2026-12-06 10:00:00' } }))).not.toContain('on value pages')
+    expect(detail(site({ value_pages: null }))).not.toContain('on value pages')
+    expect(detail(site({ count: 0, paths: null, value_pages: null }))).not.toContain('on value pages')
   })
 
   test('come before the logins by type, as the subdomains come before them in the same opened row', () => {

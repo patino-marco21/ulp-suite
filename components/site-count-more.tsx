@@ -78,7 +78,7 @@ export function siteCountParts({ host, site, stored, ui, windowed, onReload, onP
         </CategoryPicker>
       </div>
     ),
-    beside: <PathsSection paths={site.paths} note={pathsNote(site)} empty={false} ui={ui} onPaths={onPaths} />,
+    beside: <PathsSection paths={site.paths} valuePages={site.value_pages} note={pathsNote(site)} empty={false} ui={ui} onPaths={onPaths} />,
     below: (
       <>
         <SplitSection breakdown={site.breakdown} note={breakdownNote(site)} empty={false} ui={ui} onBreakdown={onBreakdown} />

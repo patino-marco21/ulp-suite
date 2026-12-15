@@ -8,18 +8,25 @@
  * migration; a stored value that is no longer in the list is not shown.
  */
 
-export type SiteTagGroup = 'kind' | 'era' | 'status' | 'failure' | 'wealth'
+export type SiteTagGroup = 'kind' | 'era' | 'status' | 'failure' | 'wealth' | 'value'
 
 /**
  * The groups, in the order the Tags menu lists them. A heading says where the claims come from, so a tag is never read as fact the list cannot back:
- * the years are the years a list first names a site, not a verified launch.
+ * the years are the years a list first names a site, not a verified launch. `derivedOnly` marks a group that is not a section of its own tags but a
+ * single toggle over tags that already live under another group (see `tagsOfGroup`): the menu shows its heading alone, with nothing listed under it.
  */
-export const SITE_TAG_GROUPS: ReadonlyArray<{ id: SiteTagGroup; label: string; hint: string }> = [
+export const SITE_TAG_GROUPS: ReadonlyArray<{ id: SiteTagGroup; label: string; hint: string; derivedOnly?: boolean }> = [
   { id: 'kind', label: 'What it is', hint: 'the crypto tax, portfolio, accounting and data tools of the tool catalogue' },
   { id: 'era', label: 'Early-crypto lists', hint: 'the year a historical list or directory first names the site' },
   { id: 'status', label: 'Status', hint: 'from the Historical Exchange Index and the Bitcoin Wiki lists of defunct sites' },
   { id: 'failure', label: 'Failure', hint: 'from the Historical Exchange Index' },
   { id: 'wealth', label: 'Wealthy-holder use', hint: 'sites a list or a source says wealthy holders, funds or institutions used, by how they were used: trading, storing, mining, investing, lending, spending, following the market, reading' },
+  {
+    id: 'value',
+    label: 'Holds value',
+    hint: 'the wealthy-holder tags whose own account can hold a balance (exchanges, OTC desks, custodians, lenders, private banks, securities platforms, luxury and metals dealers, payment rails, mining pools and funds) — not reading, tracking or community sites. No balance column exists, so this says the account CAN hold value, not that it does.',
+    derivedOnly: true,
+  },
 ]
 
 /** The tags, in the order the menu lists them (and the order a row shows them). A label is short enough to stand alone on a row. */
@@ -70,7 +77,13 @@ export const tagLabel = (id: SiteTag): string => SITE_TAGS.find(t => t.id === id
 
 export const tagGroup = (id: SiteTag): SiteTagGroup => SITE_TAGS.find(t => t.id === id)!.group
 
-export const tagsOfGroup = (group: SiteTagGroup): SiteTag[] => SITE_TAGS.filter(t => t.group === group).map(t => t.id)
+/** The wealth tags whose own account can hold a balance, the 'value' group's members (see SITE_TAG_GROUPS): not stored as their own `group`, so a site keeps its real "wealth" group too. */
+const VALUE_HOLDING_TAGS: readonly SiteTag[] = [
+  'whale_exchanges', 'whale_otc', 'whale_custody', 'whale_lending', 'whale_private', 'whale_securities', 'whale_luxury', 'whale_spend', 'whale_mining', 'whale_funds',
+]
+
+export const tagsOfGroup = (group: SiteTagGroup): SiteTag[] =>
+  group === 'value' ? [...VALUE_HOLDING_TAGS] : SITE_TAGS.filter(t => t.group === group).map(t => t.id)
 
 /** The tags in the list's own order, each once, whatever order a request or a database gave them. Anything that is not a tag is dropped. */
 export function orderedTags(values: Iterable<unknown>): SiteTag[] {
@@ -109,10 +122,11 @@ export function tagsFromParam(value: string | null | undefined): TagFilterItem[]
 /** The parameter for a set of filter items; empty for none, so the list request carries nothing when nothing is chosen. */
 export const tagsToParam = (items: readonly TagFilterItem[]): string => orderedTagFilters(items).join(',')
 
-/** What a filter item is called where it is named (the bar above the list). */
+/** What a filter item is called where it is named (the bar above the list). A derived group (SITE_TAG_GROUPS) is one toggle, not a choice among several, so it is named alone, with no "any". */
 export function tagFilterLabel(item: TagFilterItem): string {
   if (!isGroupFilter(item)) return `Tag: ${tagLabel(item)}`
-  return `${SITE_TAG_GROUPS.find(g => g.id === groupOfFilter(item))!.label}: any`
+  const group = SITE_TAG_GROUPS.find(g => g.id === groupOfFilter(item))!
+  return group.derivedOnly ? group.label : `${group.label}: any`
 }
 
 /** The number each tag shows in the menu: how many sites the list holds that have it (see listSites). */

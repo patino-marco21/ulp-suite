@@ -8,12 +8,16 @@
  * no path (just the host, which is most rows of many sites) is counted apart ("no path"), and so is a row whose url carries what is not an address (a doubled
  * slash, `/:` or `/*` after the host, a user name before the host: the stored tails of passwords and of lines that were not split), which are left out of the
  * list and never shown. The numbers were measured on the live table (spec, "Measured").
+ *
+ * `answerPaths` also works out the value pages count (lib/site-directory-value-pages.ts) right after: it is a different query over the same rows, so it
+ * rides the same button and the same cache instead of a route, a loading state and a cache column all of its own.
  */
 import { executeQuery } from '@/lib/clickhouse'
 import { isDomainRevProjectionReady } from '@/lib/credentials-projections'
 import { isTooBroad } from '@/lib/site-counts'
 import { heavyQueryLimiter } from '@/lib/site-directory-breakdown'
-import { getSite, siteExists, storePaths } from '@/lib/site-directory'
+import { getSite, siteExists, storePaths, storeValuePages } from '@/lib/site-directory'
+import { valuePagesFor } from '@/lib/site-directory-value-pages'
 import { isMarkableHost } from '@/lib/site-marks-input'
 import { PATHS_SHOWN, type SitePaths } from '@/lib/site-directory-input'
 
@@ -106,6 +110,13 @@ export async function answerPaths(rawBody: unknown): Promise<PathsReply> {
   if (!siteExists(host)) return { status: 404, json: { success: false, error: 'That site is not in the directory' } }
   try {
     storePaths(host, await pathsFor(host))
+    // Best-effort, after the paths: a site worth reading the paths of is worth a value pages count, but its own failure (too broad, index rebuilding)
+    // must not turn a paths read that worked into a failed one. It is simply left as it was (null until the next successful read).
+    try {
+      storeValuePages(host, await valuePagesFor(host))
+    } catch (err) {
+      console.error('site directory value pages error:', err)
+    }
     return { status: 200, json: { success: true, site: getSite(host) } }
   } catch (error) {
     if (error instanceof PathsError) {

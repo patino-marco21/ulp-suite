@@ -146,16 +146,24 @@ describe('a group chosen as a whole', () => {
   test('a group heading shows how many sites of the list have any tag of it, a site with two tags once', () => {
     seedGroups()
     const first = listSites(query('limit=1'))
-    expect(first.tag_group_counts).toEqual({ kind: 0, era: 1, status: 2, failure: 0, wealth: 3 })
+    // a has two wealth tags (otc, custody — both "holds value"), b has one ("holds value"), e has whale_games (wealth, but not "holds value")
+    expect(first.tag_group_counts).toEqual({ kind: 0, era: 1, status: 2, failure: 0, wealth: 3, value: 2 })
     expect(first.tag_counts!.whale_otc).toBe(1)
     expect(listSites(query('rows=with&limit=1')).tag_group_counts!.wealth).toBe(2) // e.example has no rows
+  })
+
+  test('a derived group ("Holds value") is counted the same way as a real one: a tag can carry two groups at once', () => {
+    seedGroups()
+    expect(hosts('tags=group:value')).toEqual(['a.example', 'b.example'])
+    expect(hosts('tags=group:value,group:wealth')).toEqual(['a.example', 'b.example']) // every "holds value" site is also a "wealth" site
+    expect(hosts('tags=group:wealth').includes('e.example') && !hosts('tags=group:value').includes('e.example')).toBe(true) // e (whale_games) is wealth but not value
   })
 
   test('every group heading shows the number of sites the list holds once it is chosen, whatever else is chosen', () => {
     seedGroups()
     for (const base of ['', 'rows=with', 'tags=status_closed', 'tags=group:era', 'q=a.example']) {
       const counts = listSites(query(`${base}&limit=1`)).tag_group_counts!
-      for (const group of ['kind', 'era', 'status', 'failure', 'wealth']) {
+      for (const group of ['kind', 'era', 'status', 'failure', 'wealth', 'value']) {
         const chosen = base.includes('tags=') ? `${base},group:${group}` : `${base}&tags=group:${group}`
         expect(listSites(query(`${chosen}&limit=1`)).total, `group ${group} under "${base}"`).toBe(counts[group as keyof typeof counts])
       }
